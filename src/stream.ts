@@ -91,7 +91,10 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
       },
       cancel: () => close("client"),
     },
-    new ByteLengthQueuingStrategy({ highWaterMark: maxBuffered }),
+    // Bun reserves native memory in proportion to highWaterMark (about 6 KB per
+    // idle client at 1 MiB; docs/perf-log.md), so the mark is 0 and write()
+    // compares the queue against maxBuffered itself.
+    new ByteLengthQueuingStrategy({ highWaterMark: 0 }),
   );
 
   const onAbort = () => close("client");
@@ -120,12 +123,13 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
     }
   }
 
-  // The check comes before the enqueue, so one chunk of any size is accepted
-  // while the queue is within maxBuffered. desiredSize is null only after the
-  // stream ends, and by then the early return has been taken.
+  // With a highWaterMark of 0, -desiredSize is the bytes queued. The check comes
+  // before the enqueue, so one chunk of any size is accepted while the queue is
+  // within maxBuffered. desiredSize is null only after the stream ends, and by
+  // then the early return has been taken.
   function write(chunk: Uint8Array): boolean {
     if (aborter.signal.aborted) return false;
-    if (controller.desiredSize! < 0) {
+    if (-controller.desiredSize! > maxBuffered) {
       close("slow");
       return false;
     }

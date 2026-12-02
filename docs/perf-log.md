@@ -19,3 +19,18 @@ In process, inert ServerLike, 10,000 cycles per round, RSS after `Bun.gc(true)`:
 
 RSS levels off and swings ±4 MB without trickle, so the gate is JS heap growth ≤ 1 MB over 10,000 cycles
 (amendment A2). A 200 B leak per stream, and a missing `clearInterval` (+9.7 MB), both fail it.
+
+## Milestone 2: idle clients (2026-12-02)
+`bun bench/fanout.ts idle N`: server RSS per idle stream, 4 client processes, after one heartbeat tick.
+
+| Variant | 1k KB/client | 10k KB/client |
+|---------|--------------|---------------|
+| bare `ReadableStream`, no trickle, mark 0 | 8.6–9.2 | 4.2 |
+| bare, `highWaterMark` 64 KiB / 1 MiB | 12.9 / 15.1 | |
+| bare + `request.signal` listener / + four headers | 9.6 / 8.9 | |
+| trickle, mark = `maxBuffered` (1 MiB), heartbeat 5 s | 18.3–19.2 | 13.0 |
+| trickle, same, heartbeat 0 | 17.4–18.0 | 12.7 |
+| **trickle, mark 0 (A4)** | **12.3** | **6.4** |
+
+JS heap per stream: 2.0 KB (6 functions, 3 scopes, 2 signals, the stream objects, one timer). The heartbeat
+timer costs ~1 KB at 1k, so D5's shared timer is not needed. Target ≤ 16 KB: met at both sizes.

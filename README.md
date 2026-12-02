@@ -1,8 +1,9 @@
 # trickle
 
 Small, Bun-first Server-Sent Events. A stream pushes events to one client;
-every frame it writes follows the WHATWG event-stream format exactly, and the
-stream stays open past `Bun.serve`'s idle timeout.
+every frame it writes follows the WHATWG event-stream format exactly, the
+stream stays open past `Bun.serve`'s idle timeout, and a client that stops
+reading is cut off before it can hold your memory.
 
 ## Install
 
@@ -53,21 +54,25 @@ never returned stays open until you close it.
 ### `createStream(request, server, options?)`
 
 Calls `server.timeout(request, 0)` so Bun does not drop the quiet stream, and
-returns a handle:
+writes a heartbeat comment every 5 seconds, which keeps it open where that call
+does nothing: on a `unix:` listener, or when a router passes `new Request(req)`
+instead of the original. Returns a handle:
 
-| Member                        | Description                                                                                                                                                           |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `response`                    | The `Response` to return from the handler.                                                                                                                            |
-| `send(event, data, options?)` | Sends an event. Returns `false`, writing nothing, once closed.                                                                                                        |
-| `comment(text?)`              | Sends a comment line, which clients ignore. `false` once closed.                                                                                                      |
-| `close()`                     | Ends the response gracefully and aborts `signal` with `"closed"`. Idempotent. Also `using` disposal.                                                                  |
-| `closed`                      | Whether the stream has closed.                                                                                                                                        |
-| `signal`                      | Aborts once on close. `signal.reason` is `"closed"` after `close()`, otherwise `"client"`: the connection ended (the client left, or `server.stop(true)` dropped it). |
+| Member                        | Description                                                                                                                                                                                                 |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `response`                    | The `Response` to return from the handler.                                                                                                                                                                  |
+| `send(event, data, options?)` | Sends an event. Returns `false`, writing nothing, once closed or when this write cut off a slow client.                                                                                                     |
+| `comment(text?)`              | Sends a comment line, which clients ignore. `false` once closed.                                                                                                                                            |
+| `close()`                     | Ends the response gracefully and aborts `signal` with `"closed"`. Idempotent. Also `using` disposal.                                                                                                        |
+| `closed`                      | Whether the stream has closed.                                                                                                                                                                              |
+| `signal`                      | Aborts once on close. `signal.reason` is `"closed"` after `close()`, `"slow"` when the client was cut off, otherwise `"client"`: the connection ended (the client left, or `server.stop(true)` dropped it). |
 
-| Option    | Description                                                         |
-| --------- | ------------------------------------------------------------------- |
-| `retry`   | Reconnection delay in ms, sent once at the start of the stream.     |
-| `headers` | Extra response headers. trickle's SSE headers always take priority. |
+| Option        | Description                                                                   |
+| ------------- | ----------------------------------------------------------------------------- |
+| `retry`       | Reconnection delay in ms, sent once at the start of the stream.               |
+| `heartbeat`   | Milliseconds between keep-alive comments. Default 5000; `0` turns them off.   |
+| `maxBuffered` | Bytes queued for this client before it is cut off as `"slow"`. Default 1 MiB. |
+| `headers`     | Extra response headers. trickle's SSE headers always take priority.           |
 
 `send` options are `id` (the client's `Last-Event-ID`) and `retry`.
 
@@ -75,9 +80,29 @@ Invalid arguments throw before anything is written, even on a closed stream:
 
 - `TypeError`: an empty event name; CR, LF or NUL in an event name or id; a
   payload `JSON.stringify` cannot encode; an event name, id or comment that is
-  not a string; a `retry` that is not a number; `headers` that `new Headers`
-  rejects.
-- `RangeError`: a `retry` that is not a non-negative safe integer.
+  not a string; a `retry`, `heartbeat` or `maxBuffered` that is not a number;
+  `headers` that `new Headers` rejects; a missing request or server, or options
+  that are not an object.
+- `RangeError`: a `retry`, `heartbeat` or `maxBuffered` that is not a
+  non-negative safe integer, or a `heartbeat` above 2147483647 ms.
+
+### Slow clients
+
+Bytes the client has not read yet wait in the stream's queue. When more than
+`maxBuffered` bytes are waiting, the next `send` or `comment` cuts the client
+off: it returns `false`, `signal.reason` becomes `"slow"`, the queue is dropped,
+and the connection is reset. One event larger than `maxBuffered` still goes
+through if the queue is under the limit when it is sent. The opening frame
+counts too, until Bun sends it, so a `maxBuffered` smaller than 3 bytes cuts
+off any stream that sends before returning its response.
+
+The socket of a client that stopped reading is released within a few seconds
+on TCP. On a `unix:` listener or behind `new Request(req)`, Bun's `idleTimeout`
+releases it instead, after about 12 s by default. With `idleTimeout: 0` there,
+it is never released: keep the default.
+
+A stream that sends nothing but heartbeats takes months to fill its queue, so
+`maxBuffered` protects busy streams, not quiet ones.
 
 ### Typed events
 

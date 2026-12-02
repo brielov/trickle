@@ -126,14 +126,15 @@ export function createChannel<E extends EventMap<E> = Record<string, unknown>>(
   - Calls `server.timeout(request, 0)`.
   - Returns a 200 response with the headers `Content-Type: text/event-stream; charset=utf-8`,
     `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no` and `Connection: keep-alive`.
-  - The stream's queuing strategy is `highWaterMark = maxBuffered`, `size = byteLength`.
+  - The stream's queuing strategy is `highWaterMark = 0`, `size = byteLength`, so `-desiredSize` is the bytes
+    queued. Bun reserves native memory in proportion to the mark (M2 A4).
   - Before returning, it enqueues one opening frame: `retry: N\n\n` if `retry` is set, otherwise `:\n\n` (F7).
   - If `request.signal` is already aborted, the stream is created closed with reason `"client"`.
   - The README states that the returned `response` must be returned from the handler. A stream whose response is
     never returned stays open until `close()`.
 - Heartbeat: `:\n\n` on every tick of an `unref`'d interval, whether or not anything else was written. The
   longest silence is therefore one interval.
-- Slow client: before each enqueue, if `desiredSize < 0` (more than `maxBuffered` bytes already queued), the
+- Slow client: before each enqueue, if `-desiredSize > maxBuffered` (more than `maxBuffered` bytes queued), the
   stream is cut off instead of enqueueing. So the queue never exceeds `maxBuffered` + one chunk, and a single
   event of any size reaches a reading client. Replay writes skip this check and add their bytes to a credit, so
   later writes (live events and heartbeats alike) cut the stream off only when `desiredSize + credit < 0`. The
@@ -215,7 +216,7 @@ inside fan-out, `connect` or `close`. Channel streams are not exposed, so no use
 | I2 | A closed stream has no interval, no abort listener and no channel membership, and its request is finished | close is the only exit and is idempotent | spies on timer and listener add/remove over every close path (M2); membership (M3); `server.pendingRequests` returns to 0 |
 | I3 | `channel.clients` equals the number of open streams it owns | register only open streams | asserted after churn, including pre-aborted requests and streams cut off during fan-out |
 | I4 | A client never receives an event twice or out of order, including across replay | seqs are contiguous | e2e with `eventsource` and forced reconnects |
-| I5 | Queued bytes per stream (excluding replay) never exceed `maxBuffered` + one chunk | `desiredSize < 0` before enqueue | stalled raw-socket test; an event of `maxBuffered + 1` bytes reaches a reading client |
+| I5 | Queued bytes per stream (excluding replay) never exceed `maxBuffered` + one chunk | `-desiredSize > maxBuffered` before enqueue | stalled raw-socket test; an event of `maxBuffered + 1` bytes reaches a reading client |
 | I6 | Validation errors write nothing | validate first | tests check the stream is unchanged after a throw |
 
 ## Verification strategy
@@ -367,4 +368,6 @@ Status: planned
 - M2 amendment: the churn target is JS heap growth ≤ 1 MB, not RSS ≤ 2 MB; measured RSS swings ±4 MB with no
   trickle code involved (perf-log, M2 churn).
 - M2 amendment A3: the unix G2 event comes after every third heartbeat, so the test fails without the heartbeat.
+- M2 amendment A4: the stream's `highWaterMark` is 0 and the slow check compares `-desiredSize` with
+  `maxBuffered`. A 1 MiB mark made Bun reserve ~6 KB per idle client; 1k clients went from 19 to 12.3 KB each.
 - blueprint final
