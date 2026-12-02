@@ -21,3 +21,9 @@ Baseline: 3d10a21 (checkpoint 4 review fixes). Behaviour and performance frozen.
   throws with a message instead of returning false).
 - Shipped source: src/stream.ts 125 → 163 lines, src/encode.ts 77; nothing removable found there.
 - Full gate: 77 tests pass with TRICKLE_PROPS=long and TRICKLE_SLOW=1 (49 s); check, lint, fmt clean; idle 12.7 / 6.3 KB per client.
+
+## Milestone 3 (2026-12-02)
+Baseline: 0788e72 (checkpoint 4 approved). Behaviour and performance frozen.
+Lines in scope: index.ts 10, encode.ts 83, stream.ts 237, channel.ts 129, support.ts 93, bench/fanout.ts 224;
+tests channel 255, scenario 329, stream 392, survive 420. Runtime deps 0, dev deps 4 (eventsource new);
+oxlint 0 warnings, bun check 0 errors.
