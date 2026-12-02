@@ -4,7 +4,6 @@
 // close, so cleanup happens exactly once.
 
 import {
-  checkRetry,
   encodeComment,
   encodeEvent,
   encodeRetry,
@@ -59,8 +58,9 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
   server: ServerLike,
   options: StreamOptions = {},
 ): SSEStream<E> {
-  const { retry } = options;
-  if (retry !== undefined) checkRetry(retry);
+  // Bun sends the headers with the first body write, so the stream opens with a
+  // frame; building it here also validates retry before anything is set up.
+  const first = options.retry === undefined ? opener : encodeRetry(options.retry);
   const headers = new Headers(options.headers);
   headers.set("Content-Type", "text/event-stream; charset=utf-8");
   headers.set("Cache-Control", "no-cache, no-transform");
@@ -75,8 +75,7 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
     {
       start(c) {
         controller = c;
-        // Bun sends the headers with the first body write, so write at once.
-        c.enqueue(retry === undefined ? opener : encodeRetry(retry));
+        c.enqueue(first);
       },
       cancel: () => close("client"),
     },

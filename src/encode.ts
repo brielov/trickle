@@ -59,7 +59,7 @@ export function encodeRetry(ms: number): Uint8Array {
 
 // Clients ignore a retry that is not all ASCII digits, so anything String()
 // would print otherwise (fractions, exponents, signs) is refused.
-export function checkRetry(ms: number): void {
+function checkRetry(ms: number): void {
   if (typeof ms !== "number") throw new TypeError("retry must be a number");
   if (!Number.isSafeInteger(ms) || ms < 0) {
     throw new RangeError("retry must be a non-negative safe integer");
