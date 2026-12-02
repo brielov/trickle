@@ -1,7 +1,7 @@
 # Status — 2026-12-02
-Milestone: 2 streams that survive the real world      Phase: implement (checkpoint 4)
-Done: plan; checkpoints 1–3 (1 and 2 approved; 3 in review)
-Now: checkpoint 4 — bench/fanout.ts idle and README written, benchmark not yet run
+Milestone: 2 streams that survive the real world      Phase: cleanup
+Done: plan; checkpoints 1–4 approved; idle benchmark 12.3 KB (1k), 6.4 KB (10k)
+Now: cleanup pass over the M2 changes
 Waiting on user: nothing
 Open items: none
-Next: run idle benchmark at 1k and 10k, review checkpoint 4, then cleanup, guard, close
+Next: guard, close (full gate, acceptance, lessons, tag milestone-2)

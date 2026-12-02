@@ -196,12 +196,12 @@ Results go to `docs/perf-log.md`.
 - A2 (checkpoint 2): the churn oracle is JS heap growth of at most 1 MB over 10,000 cycles, not RSS of at most
   2 MB. Measured over 60,000 cycles: RSS levels off at 47–50 MB but swings ±4 MB between rounds, and a bare
   `ReadableStream` without trickle swings the same; the JS heap stays at 0.3 MB.
+- A3 (checkpoint 3): on `unix:` the G2 event comes 100 ms after every third heartbeat tick, not every tick.
+  Events every 5 s keep the connection alive on their own, so the test passed with the heartbeat turned off.
 - A4 (checkpoint 4): `highWaterMark` is 0 and the check is `-desiredSize > maxBuffered`: the same rule,
   since queued bytes are `highWaterMark − desiredSize`. Bun reserves native memory in proportion to the mark:
   a bare stream costs 9.2 KB per idle client at mark 0, 12.9 KB at 64 KiB and 15.1 KB at 1 MiB. With the
   change, idle clients cost 12.3 KB (1k) and 6.4 KB (10k), down from 19 and 13; D5's fallback is not needed.
-- A3 (checkpoint 3): on `unix:` the G2 event comes 100 ms after every third heartbeat tick, not every tick.
-  Events every 5 s keep the connection alive on their own, so the test passed with the heartbeat turned off.
 
 ## Review history
 - Round 1 (DRY-RUN, VERIFIER, FAILURE-MODES): 26 findings. 18 fixed, 6 duplicates, 2 rejected. Two spikes run.

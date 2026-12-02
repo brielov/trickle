@@ -62,7 +62,7 @@ instead of the original. Returns a handle:
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `response`                    | The `Response` to return from the handler.                                                                                                                                                                  |
 | `send(event, data, options?)` | Sends an event. Returns `false`, writing nothing, once closed or when this write cut off a slow client.                                                                                                     |
-| `comment(text?)`              | Sends a comment line, which clients ignore. `false` once closed.                                                                                                                                            |
+| `comment(text?)`              | Sends a comment line, which clients ignore. Returns `false` like `send`.                                                                                                                                    |
 | `close()`                     | Ends the response gracefully and aborts `signal` with `"closed"`. Idempotent. Also `using` disposal.                                                                                                        |
 | `closed`                      | Whether the stream has closed.                                                                                                                                                                              |
 | `signal`                      | Aborts once on close. `signal.reason` is `"closed"` after `close()`, `"slow"` when the client was cut off, otherwise `"client"`: the connection ended (the client left, or `server.stop(true)` dropped it). |
@@ -92,9 +92,10 @@ Bytes the client has not read yet wait in the stream's queue. When more than
 `maxBuffered` bytes are waiting, the next `send` or `comment` cuts the client
 off: it returns `false`, `signal.reason` becomes `"slow"`, the queue is dropped,
 and the connection is reset. One event larger than `maxBuffered` still goes
-through if the queue is under the limit when it is sent. The opening frame
-counts too, until Bun sends it, so a `maxBuffered` smaller than 3 bytes cuts
-off any stream that sends before returning its response.
+through if the queue is at or under the limit when it is sent. The opening
+frame counts too, until Bun sends it, so a `maxBuffered` smaller than that
+frame (3 bytes, or the `retry` frame if set) cuts off any stream that sends
+before returning its response.
 
 The socket of a client that stopped reading is released within a few seconds
 on TCP. On a `unix:` listener or behind `new Request(req)`, Bun's `idleTimeout`
