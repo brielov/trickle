@@ -64,7 +64,7 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
 ): SSEStream<E> {
   checkTarget(request, server);
   const settings = streamSettings(options);
-  const pipe = openPipe(request, server, settings, new Headers(options.headers));
+  const pipe = openPipe(request, server, settings, toHeaders(options.headers));
   return {
     response: pipe.response,
     get closed() {
@@ -102,6 +102,15 @@ export interface Pipe {
 export function checkTarget(request: Request, server: ServerLike): void {
   if (!(request instanceof Request)) throw new TypeError("request must be a Request");
   if (typeof server?.timeout !== "function") throw new TypeError("server must be a Bun server");
+}
+
+/** Bun's own error for bad headers says only "Type error". */
+export function toHeaders(init: Bun.HeadersInit | undefined): Headers {
+  try {
+    return new Headers(init);
+  } catch (cause) {
+    throw new TypeError("headers must be a HeadersInit", { cause });
+  }
 }
 
 export function streamSettings(options: Omit<StreamOptions, "headers">): Settings {

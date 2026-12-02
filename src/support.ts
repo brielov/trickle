@@ -2,7 +2,7 @@
 // reading. On "unix" and "clone" server.timeout(req, 0) does nothing (F2), so
 // they show what the heartbeat and the slow-client limit do on their own.
 
-import { connect, type Socket } from "node:net";
+import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 
 export type Listener = "tcp" | "unix" | "clone";
@@ -49,4 +49,45 @@ export async function within(ms: number, check: () => boolean): Promise<boolean>
   const deadline = Date.now() + ms;
   while (!check() && Date.now() < deadline) await Bun.sleep(50);
   return check();
+}
+
+export interface Relay {
+  /** The relay's address, to give clients instead of the server's. */
+  url: URL;
+  /** Drops every connection through the relay, as a network failure would. */
+  cut(): void;
+  close(): void;
+}
+
+/** A TCP proxy in front of `target`, for forcing clients to reconnect. */
+export async function relay(target: URL): Promise<Relay> {
+  const open = new Set<Socket>();
+  const proxy = createServer((client) => {
+    const upstream = connect(Number(target.port), target.hostname);
+    for (const [from, to] of [
+      [client, upstream],
+      [upstream, client],
+    ] as const) {
+      open.add(from);
+      from.pipe(to);
+      // A cut tears both ends down; the resets are the point, not failures.
+      from.on("error", () => {});
+      from.on("close", () => {
+        open.delete(from);
+        to.destroy();
+      });
+    }
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  const { port } = proxy.address() as AddressInfo;
+  return {
+    url: new URL(`http://127.0.0.1:${port}/`),
+    cut: () => {
+      for (const socket of open) socket.destroy();
+    },
+    close: () => {
+      for (const socket of open) socket.destroy();
+      proxy.close();
+    },
+  };
 }

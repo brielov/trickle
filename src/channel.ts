@@ -14,6 +14,7 @@ import {
   type ServerLike,
   type StreamOptions,
   streamSettings,
+  toHeaders,
 } from "./stream.ts";
 
 export interface ChannelOptions extends Omit<StreamOptions, "headers"> {
@@ -91,7 +92,7 @@ export function createChannel<E extends EventMap<E> = Record<string, unknown>>(
     connect(request, server, connectOptions = {}) {
       checkTarget(request, server);
       checkObject("options", connectOptions);
-      const headers = new Headers(connectOptions.headers);
+      const headers = toHeaders(connectOptions.headers);
       if (closed) return new Response(null, { status: 204 });
 
       const pipe = openPipe(request, server, settings, headers, leave);

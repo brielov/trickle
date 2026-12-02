@@ -114,6 +114,130 @@ const stream = createStream<Events>(req, server);
 stream.send("progress", { pct: 50 }); // checked against Events["progress"]
 ```
 
+### `createChannel(options?)`
+
+A channel broadcasts to every stream connected to it. Each event is encoded
+once and the same bytes go to every client. Use one channel per topic.
+
+```ts
+import { createChannel } from "trickle";
+
+const dashboard = createChannel<{ update: { count: number } }>();
+
+Bun.serve({
+  routes: {
+    "/dashboard": (req, server) => dashboard.connect(req, server),
+  },
+});
+
+dashboard.send("update", { count: 42 });
+```
+
+| Member                               | Description                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `connect(request, server, options?)` | Opens a stream for this request and returns its `Response`. `options.headers` adds headers. |
+| `send(event, data, options?)`        | Sends to every client. `options.retry` is the reconnection delay. Throws once closed.       |
+| `close()`                            | Closes every stream and drops the replay buffer. Idempotent. Also `using` disposal.         |
+| `clients`                            | Open streams.                                                                               |
+| `closed`                             | Whether the channel has closed.                                                             |
+
+Options are those of `createStream` except `headers`, plus:
+
+| Option    | Description                                                                                             |
+| --------- | ------------------------------------------------------------------------------------------------------- |
+| `replay`  | Events kept for clients that reconnect. Default `0` (off).                                              |
+| `onEmpty` | Called in a microtask after the last client leaves, while the channel is open. Not called on `close()`. |
+
+Every client of a channel has its own `maxBuffered` limit: a client that stops
+reading is cut off and leaves the channel, and the others never wait for it.
+Once closed, `connect` answers `204 No Content`, which tells `EventSource` to
+stop reconnecting, and `send` throws `Error("channel is closed")` after
+checking its arguments. Invalid options throw from `createChannel`, as for
+`createStream`; `replay` must be a non-negative safe integer and `onEmpty` a
+function.
+
+### Replay
+
+Each event gets an id of the form `<epoch>-<seq>`. The epoch is random per
+channel, so ids from an earlier process or channel never match. When a client
+reconnects, `EventSource` sends the last id it saw as `Last-Event-ID`, and the
+channel replays:
+
+- the events after that id, if this channel sent it and still holds them;
+- every event it holds, if the id came from another channel or process;
+- nothing, if the header is missing or not a trickle id.
+
+A client away longer than `replay` events covers misses the ones in between,
+without a signal. Size `replay` to the longest outage you expect, or refetch
+state when the client's `EventSource` fires `open`.
+
+### One channel per user
+
+Create a channel when a user first connects and drop it some time after their
+last tab closes, so a short outage keeps its replay:
+
+```ts
+import { type Channel, createChannel } from "trickle";
+
+type Notifications = { notice: { text: string } };
+const channels = new Map<string, Channel<Notifications>>();
+const timers = new Map<string, Timer>();
+const grace = 30_000;
+
+function channelFor(user: string): Channel<Notifications> {
+  clearTimeout(timers.get(user)); // reconnecting within the grace keeps the channel
+  timers.delete(user);
+  const existing = channels.get(user);
+  if (existing) return existing;
+
+  const channel = createChannel<Notifications>({
+    replay: 50,
+    onEmpty() {
+      clearTimeout(timers.get(user));
+      const timer = setTimeout(() => {
+        timers.delete(user);
+        if (channel.clients > 0) return;
+        channel.close();
+        channels.delete(user);
+      }, grace);
+      timers.set(user, timer);
+    },
+  });
+  channels.set(user, channel);
+  return channel;
+}
+
+const server = Bun.serve({
+  routes: {
+    "/notifications": (req, server) => channelFor(userOf(req)).connect(req, server),
+  },
+});
+
+// Sending never creates a channel: a user with no tab open gets nothing.
+function notify(user: string, text: string) {
+  channels.get(user)?.send("notice", { text });
+}
+```
+
+`userOf` is your authentication.
+
+### Shutting down
+
+`server.stop()` waits for open requests, and an SSE request stays open until
+its stream closes. Stop accepting first, then close the channels, then wait:
+
+```ts
+async function shutdown() {
+  const stopped = server.stop();
+  for (const channel of channels.values()) channel.close();
+  await stopped;
+}
+```
+
+Each closed stream lets its client read what is queued, and a client that has
+stopped reading is dropped within about 10 seconds. Streams from
+`createStream` are yours to close the same way, or use `server.stop(true)`.
+
 ## Wire format
 
 - A string payload is sent as-is; anything else goes through `JSON.stringify`.

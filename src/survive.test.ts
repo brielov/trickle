@@ -4,6 +4,7 @@
 
 import { heapStats } from "bun:jsc";
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { createChannel } from "./channel.ts";
 import { type CloseReason, createStream, type ServerLike, type SSEStream } from "./stream.ts";
 import type { Socket } from "node:net";
 import { listeners, serve, within } from "./support.ts";
@@ -15,6 +16,11 @@ const servers: Bun.Server<undefined>[] = [];
 afterEach(async () => {
   await Promise.all(servers.splice(0).map((s) => s.stop(true)));
 });
+
+// Channel members leave through the same close paths. The abort, cut-off and
+// pre-aborted cycles share one channel, so a member it never dropped would show
+// up in the census below; each close cycle uses a channel of its own.
+const room = createChannel({ maxBuffered: 64, replay: 5 });
 
 // One cycle per in-process close path. Each checks that its body settles, the
 // bug class of milestone 1: a stream only marked closed never ends its body.
@@ -53,6 +59,34 @@ const paths: Record<string, (request: Request, client: AbortController) => Promi
     while (stream.send("m", "x".repeat(40)));
     expect(stream.signal.reason).toBe("slow");
     expect(await stream.response.text().catch(() => "errored")).toBe("errored");
+  },
+  async "channel: client abort"(request, client) {
+    const response = room.connect(request, inert);
+    client.abort();
+    expect(room.clients).toBe(0);
+    expect(await response.text()).toBe(":\n\n");
+  },
+  async "channel: close"(request) {
+    const channel = createChannel();
+    const response = channel.connect(request, inert);
+    channel.close();
+    expect(await response.text()).toBe(":\n\n");
+  },
+  async "channel: cut off"(request) {
+    const response = room.connect(request, inert);
+    while (room.clients > 0) room.send("m", "x".repeat(40));
+    expect(await response.text().catch(() => "errored")).toBe("errored");
+  },
+  async "channel: pre-aborted"(_, client) {
+    client.abort();
+    // A valid id, so the pre-aborted connect also walks the replay.
+    const request = new Request("http://x/", {
+      headers: { "Last-Event-ID": "zzzzzzzz-0" },
+      signal: client.signal,
+    });
+    const response = room.connect(request, inert);
+    expect(room.clients).toBe(0);
+    expect(await response.text()).toBe(":\n\n");
   },
 };
 
@@ -144,8 +178,10 @@ test("on a real server every close path finishes its request", async () => {
   // fetch retries a request whose reused connection was reset, so each stream
   // is matched to its own handler call instead of counting fetches.
   const streams: [string, SSEStream][] = [];
+  const channel = createChannel();
   const { server, get } = serve("tcp", (req, srv) => {
     const path = new URL(req.url).pathname;
+    if (path === "/channel") return channel.connect(req, srv);
     const stream = createStream(req, srv, path === "/slow" ? { maxBuffered: 64 } : {});
     streams.push([path, stream]);
     const response = stream.response;
@@ -160,20 +196,18 @@ test("on a real server every close path finishes its request", async () => {
   servers.push(server);
 
   const read = (path: string) => get(path).then((r) => r.text());
+  const readThenAbort = async (path: string) => {
+    const client = new AbortController();
+    const res = await get(path, { signal: client.signal });
+    await res.body!.getReader().read();
+    client.abort();
+  };
   const cases: [path: string, reason: CloseReason, run: () => Promise<unknown>][] = [
     ["/close", "closed", () => read("/close")],
     ["/using", "closed", () => read("/using")],
     ["/slow", "slow", () => read("/slow").catch(() => "errored")],
-    [
-      "/abort",
-      "client",
-      async () => {
-        const client = new AbortController();
-        const res = await get("/abort", { signal: client.signal });
-        await res.body!.getReader().read();
-        client.abort();
-      },
-    ],
+    ["/abort", "client", () => readThenAbort("/abort")],
+    ["/channel", "client", () => readThenAbort("/channel")],
   ];
   for (const [, , run] of cases) {
     for (let batch = 0; batch < 4; batch++) await Promise.all(Array.from({ length: 50 }, run));
@@ -181,6 +215,7 @@ test("on a real server every close path finishes its request", async () => {
 
   await within(7_000, () => server.pendingRequests === 0);
   expect(server.pendingRequests).toBe(0);
+  expect(channel.clients).toBe(0);
   expect(streams.length).toBeGreaterThanOrEqual(800);
   const expected = new Map(cases.map(([path, reason]) => [path, reason]));
   for (const [path, stream] of streams) {

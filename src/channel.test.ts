@@ -75,6 +75,10 @@ test("a reconnecting client gets exactly what it missed, by the replay rules", a
     [undefined, []],
   ];
   const responses = cases.map(([id]) => connect(channel, id));
+  // Only the header counts: a lastEventId query parameter is the app's business.
+  const query = new Request(`http://x/?lastEventId=${epoch}-2`);
+  cases.push(["?lastEventId", []]);
+  responses.push(channel.connect(query, inert));
   channel.close();
   for (const [i, [id, expected]] of cases.entries()) {
     expect([id, await names(responses[i]!)]).toEqual([id, expected]);
@@ -175,12 +179,12 @@ test("onEmpty runs in a microtask, once per burst of leaves, only while open and
 
   b.abort();
   expect(calls).toBe(0); // not synchronously
-  await Bun.sleep(0);
+  await Promise.resolve(); // a microtask later, not a task
   expect(calls).toBe(1);
 
   connect(channel, undefined, AbortSignal.abort());
   connect(channel, undefined, AbortSignal.abort());
-  await Bun.sleep(0);
+  await Promise.resolve();
   expect(calls).toBe(2); // two pre-aborted connects in one tick: one call
 
   const c = new AbortController();
@@ -189,6 +193,18 @@ test("onEmpty runs in a microtask, once per burst of leaves, only while open and
   channel.close();
   await Bun.sleep(0);
   expect(calls).toBe(2); // closed before the check ran
+});
+
+// Caught, it would vanish; uncaught, it reaches the process like any other error.
+test("an error thrown by onEmpty is not caught", async () => {
+  const script = `
+    import { createChannel } from ${JSON.stringify(import.meta.dir + "/channel.ts")};
+    const channel = createChannel({ heartbeat: 0, onEmpty() { throw new Error("from onEmpty"); } });
+    channel.connect(new Request("http://x/", { signal: AbortSignal.abort() }), { timeout() {} });
+  `;
+  const child = Bun.spawn([process.execPath, "-e", script], { stderr: "pipe" });
+  expect(await child.exited).not.toBe(0);
+  expect(await new Response(child.stderr).text()).toContain("from onEmpty");
 });
 
 test("validation comes first; a closed channel refuses sends and answers connects with 204", () => {
@@ -203,6 +219,10 @@ test("validation comes first; a closed channel refuses sends and answers connect
   const channel = createChannel({ heartbeat: 0 });
   expect(() => channel.send("m", 1, null as unknown as {})).toThrow("options must be an object");
   expect(() => channel.send("m", 1, { retry: -1 })).toThrow(RangeError);
+  const bad = { headers: 5 as unknown as Bun.HeadersInit };
+  expect(() => channel.connect(new Request("http://x/"), inert, bad)).toThrow(
+    "headers must be a HeadersInit",
+  );
   channel.close();
   channel.close();
   expect(() => channel.send("bad\nname", 1)).toThrow(TypeError);

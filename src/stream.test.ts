@@ -151,6 +151,9 @@ test("invalid options throw before anything is set up", () => {
     );
   }
   expect(() => createStream(request, counting, { heartbeat: 2 ** 31 })).toThrow(RangeError);
+  expect(() =>
+    createStream(request, counting, { headers: 5 as unknown as Bun.HeadersInit }),
+  ).toThrow("headers must be a HeadersInit");
   expect(calls).toBe(0);
 });
 
