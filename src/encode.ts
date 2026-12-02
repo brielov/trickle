@@ -61,7 +61,7 @@ export function encodeRetry(ms: number): Uint8Array {
 /**
  * Checks a count of milliseconds or bytes. Clients ignore a retry that is not
  * all ASCII digits, so anything String() would print otherwise (fractions,
- * exponents, signs) is refused; the stream's options follow the same rule.
+ * exponents, signs) is refused; other counts follow the same rule.
  */
 export function checkCount(name: string, n: number): void {
   if (typeof n !== "number") throw new TypeError(`${name} must be a number`);

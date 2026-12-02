@@ -199,14 +199,16 @@ test("a client that stops reading is cut off as slow and its socket released", a
     heartbeat: 0,
   });
   const reason = aborted(stream);
-  // Nothing reads, so nothing drains (F8): the third write finds the queue over the limit.
-  expect(stream.send("m", "x".repeat(40))).toBe(true);
-  expect(stream.send("m", "x".repeat(40))).toBe(true);
+  // Nothing reads, so nothing drains (F8). The opener (3 B) and a 61-byte frame
+  // fill the queue to exactly maxBuffered: a write is still accepted there, and
+  // the next one finds the queue over the limit.
+  expect(stream.send("m", "x".repeat(44))).toBe(true);
+  expect(stream.send("m", "x")).toBe(true);
   expect(stream.send("m", "x")).toBe(false);
   expect(await reason).toBe("slow");
   expect(stream.send("m", "x")).toBe(false);
   expect(timeouts).toEqual([0, 1]);
-  await expect(stream.response.text()).rejects.toThrow("client too slow");
+  expect(await stream.response.text().catch((e: Error) => e.message)).toBe("client too slow");
 });
 
 test("an event larger than maxBuffered still reaches a reading client", async () => {
@@ -237,6 +239,8 @@ test("the heartbeat writes a comment on every tick", async () => {
   expect(seen.startsWith(":\n\n:\n\n")).toBe(true);
 });
 
+// Treating 0 as the default would pass here; the idle test below catches it,
+// because heartbeats would keep its control stream alive.
 test("heartbeat 0 writes no comments", async () => {
   const stream = createStream(new Request("http://x/"), inert, { heartbeat: 0 });
   await Bun.sleep(30);
