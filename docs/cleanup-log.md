@@ -27,3 +27,11 @@ Baseline: 0788e72 (checkpoint 4 approved). Behaviour and performance frozen.
 Lines in scope: index.ts 10, encode.ts 83, stream.ts 237, channel.ts 129, support.ts 93, bench/fanout.ts 224;
 tests channel 255, scenario 329, stream 392, survive 420. Runtime deps 0, dev deps 4 (eventsource new);
 oxlint 0 warnings, bun check 0 errors.
+- delete: nothing to do. bun check (noUnusedLocals/Parameters) and oxlint are clean; the auditor found every
+  internal of stream.ts used by channel.ts or tests.
+- dedupe: `inert` (a no-op ServerLike) was copied into three test files; one copy in support.ts now.
+- flatten: nothing to do.
+- simplify: the real-server leak test's `/channel` row left the [path, reason, run] table, whose reason it was
+  never checked against; it is now a separate run, checked by `clients` and `pendingRequests`. Scenario tests:
+  a dead `heartbeat !== 0` condition and a made-up "/a"/"/b" string replaced by a boolean.
+- polish: nothing beyond the above.
