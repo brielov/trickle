@@ -159,11 +159,11 @@ test("on a real server every close path finishes its request", async () => {
   });
   servers.push(server);
 
-  const read = (path: string) => () => get(path).then((r) => r.text());
+  const read = (path: string) => get(path).then((r) => r.text());
   const cases: [path: string, reason: CloseReason, run: () => Promise<unknown>][] = [
-    ["/close", "closed", read("/close")],
-    ["/using", "closed", read("/using")],
-    ["/slow", "slow", () => read("/slow")().catch(() => "errored")],
+    ["/close", "closed", () => read("/close")],
+    ["/using", "closed", () => read("/using")],
+    ["/slow", "slow", () => read("/slow").catch(() => "errored")],
     [
       "/abort",
       "client",

@@ -34,3 +34,11 @@ RSS levels off and swings ±4 MB without trickle, so the gate is JS heap growth 
 
 JS heap per stream: 2.0 KB (6 functions, 3 scopes, 2 signals, the stream objects, one timer). The heartbeat
 timer costs ~1 KB at 1k, so D5's shared timer is not needed. Target ≤ 16 KB: met at both sizes.
+
+## Milestone 2: guard (2026-12-02)
+- Workload idle (1k, 10k): the first measurement missed 16 KB at 1k (19 KB). Cause: Bun reserves native memory
+  in proportion to `highWaterMark`. Fixed by a mark of 0 (A4); 12.3 / 6.4 KB. D5 (shared timer) not needed.
+- Hot path per write: one comparison (`-desiredSize > maxBuffered`) before the enqueue; no allocation beyond the
+  encoded frame. Heartbeat writes the shared `opener` by reference.
+- Churn: JS heap flat over 10,000 cycles (A2).
+- Deferred: none. Kept: one `setInterval` per stream (D5), ~1 KB per client at 1k.

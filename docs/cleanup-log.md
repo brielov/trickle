@@ -9,3 +9,15 @@ Baseline: commit 1677f9f. Lines (source): encode.ts 73, stream.ts 129, index.ts 
 - polish: the enqueue catch comment says what it guards (Bun teardown without cancel); README error list now complete.
 - simplify: nothing to do.
 - Full gate after review: 56 tests pass at TRICKLE_PROPS=long; bun check, oxlint, oxfmt clean. Lines (source): encode.ts 74, stream.ts 120, index.ts 9 (212 → 203).
+
+## Milestone 2 (2026-12-02)
+Baseline: 3d10a21 (checkpoint 4 review fixes). Behaviour and performance frozen.
+- polish: every option is validated before the opening frame is built; conventions.md records the slow suite,
+  public-surface controls, and paired leak checks.
+- dedupe (auditor O1–O4): the real-server leak test uses `serve`/`get`/`within` from support.ts and one
+  table of [path, reason, run] instead of two parallel records; the local listener set no longer shadows
+  support's `listeners`. Mutation (closed skips the controller step) still turns it red.
+- Kept: `until` in bench/fanout.ts beside `within` in support.ts (bench must not import test helpers; it
+  throws with a message instead of returning false).
+- Shipped source: src/stream.ts 125 → 163 lines, src/encode.ts 77; nothing removable found there.
+- Full gate: 77 tests pass with TRICKLE_PROPS=long and TRICKLE_SLOW=1 (49 s); check, lint, fmt clean; idle 12.7 / 6.3 KB per client.
