@@ -363,6 +363,6 @@ Status: planned
   never ended (found by the M1 critics, confirmed on Bun 1.4.5).
 - M1 amendment A1: tests and test helpers live in `src/`, as in ratchet. `HeadersInit` is written `Bun.HeadersInit`,
   because the tsconfig has no DOM lib.
-- blueprint final
 - M2 amendment: the churn target is JS heap growth ≤ 1 MB, not RSS ≤ 2 MB; measured RSS swings ±4 MB with no
   trickle code involved (perf-log, M2 churn).
+- blueprint final
