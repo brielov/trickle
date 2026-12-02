@@ -31,6 +31,7 @@ export interface SendOptions {
 }
 
 export function encodeEvent(event: string, data: unknown, options: SendOptions = {}): Uint8Array {
+  checkObject("options", options);
   const { id, retry } = options;
   if (typeof event !== "string" || event === "" || unsafe.test(event)) {
     throw new TypeError("event must be a non-empty string without CR, LF or NUL");
@@ -68,6 +69,11 @@ export function checkCount(name: string, n: number): void {
   if (!Number.isSafeInteger(n) || n < 0) {
     throw new RangeError(`${name} must be a non-negative safe integer`);
   }
+}
+
+/** Checks that an options argument is an object, so its fields can be read. */
+export function checkObject(name: string, value: unknown): void {
+  if (typeof value !== "object" || value === null) throw new TypeError(`${name} must be an object`);
 }
 
 function prefixLines(prefix: string, text: string): string {

@@ -22,6 +22,7 @@
     "src/index.ts",
     "src/encode.ts",
     "src/stream.ts",
+    "src/channel.ts",
     "README.md",
     "LICENSE"
   ],

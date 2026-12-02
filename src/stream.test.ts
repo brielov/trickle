@@ -366,6 +366,10 @@ describe("openPipe", () => {
     const { pipe, calls } = open(undefined, {}, throwing);
     expect(() => pipe.close("closed")).toThrow("boom");
     expect(calls).toEqual([[pipe, "closed"]]);
+
+    const slow = open(undefined, { maxBuffered: 0 }, throwing);
+    expect(() => slow.pipe.write(new Uint8Array(8))).toThrow("boom");
+    expect(slow.calls).toEqual([[slow.pipe, "slow"]]);
   });
 
   test("replayed bytes are forgiven by the slow check until they drain", async () => {

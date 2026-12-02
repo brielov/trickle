@@ -7,3 +7,4 @@ export {
   type SSEStream,
   type StreamOptions,
 } from "./stream.ts";
+export { createChannel, type Channel, type ChannelOptions } from "./channel.ts";

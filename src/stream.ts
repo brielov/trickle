@@ -6,6 +6,7 @@
 
 import {
   checkCount,
+  checkObject,
   encodeComment,
   encodeEvent,
   encodeRetry,
@@ -104,9 +105,7 @@ export function checkTarget(request: Request, server: ServerLike): void {
 }
 
 export function streamSettings(options: Omit<StreamOptions, "headers">): Settings {
-  if (typeof options !== "object" || options === null) {
-    throw new TypeError("options must be an object");
-  }
+  checkObject("options", options);
   const { retry, heartbeat = 5000, maxBuffered = 1 << 20 } = options;
   checkCount("heartbeat", heartbeat);
   if (heartbeat > maxDelay) throw new RangeError(`heartbeat must be at most ${maxDelay} ms`);
@@ -214,9 +213,8 @@ export function openPipe(
       return aborter.signal.aborted;
     },
     write,
-    // On a closed stream enqueue fails and nothing is written, as with write.
     replay(chunk) {
-      if (enqueue(chunk)) credit += chunk.byteLength;
+      if (!aborter.signal.aborted && enqueue(chunk)) credit += chunk.byteLength;
     },
     close,
   };
