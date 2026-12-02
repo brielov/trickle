@@ -7,9 +7,8 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { createChannel } from "./channel.ts";
 import { type CloseReason, createStream, type ServerLike, type SSEStream } from "./stream.ts";
 import type { Socket } from "node:net";
-import { listeners, serve, within } from "./support.ts";
+import { inert, listeners, serve, within } from "./support.ts";
 
-const inert: ServerLike = { timeout() {} };
 const slowSuite = process.env.TRICKLE_SLOW === "1";
 
 const servers: Bun.Server<undefined>[] = [];

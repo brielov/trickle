@@ -4,9 +4,7 @@
 import { expect, test } from "bun:test";
 import { type Channel, createChannel } from "./channel.ts";
 import { parse } from "./spec.ts";
-import type { ServerLike } from "./stream.ts";
-
-const inert: ServerLike = { timeout() {} };
+import { inert } from "./support.ts";
 
 function connect(channel: Channel, lastEventId?: string, signal?: AbortSignal) {
   const headers: Record<string, string> =

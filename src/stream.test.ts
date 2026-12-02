@@ -10,9 +10,9 @@ import {
   type SSEStream,
   streamSettings,
 } from "./stream.ts";
+import { inert } from "./support.ts";
 
 const text = (...frames: Uint8Array[]) => frames.map((f) => new TextDecoder().decode(f)).join("");
-const inert: ServerLike = { timeout() {} };
 
 const servers: Bun.Server<undefined>[] = [];
 afterEach(async () => {

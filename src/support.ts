@@ -4,6 +4,10 @@
 
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
+import type { ServerLike } from "./stream.ts";
+
+/** A server whose timeouts do nothing, for streams driven in process. */
+export const inert: ServerLike = { timeout() {} };
 
 export type Listener = "tcp" | "unix" | "clone";
 export const listeners: Listener[] = ["tcp", "unix", "clone"];
