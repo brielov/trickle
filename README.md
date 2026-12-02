@@ -133,20 +133,20 @@ Bun.serve({
 dashboard.send("update", { count: 42 });
 ```
 
-| Member                               | Description                                                                                 |
-| ------------------------------------ | ------------------------------------------------------------------------------------------- |
-| `connect(request, server, options?)` | Opens a stream for this request and returns its `Response`. `options.headers` adds headers. |
-| `send(event, data, options?)`        | Sends to every client. `options.retry` is the reconnection delay. Throws once closed.       |
-| `close()`                            | Closes every stream and drops the replay buffer. Idempotent. Also `using` disposal.         |
-| `clients`                            | Open streams.                                                                               |
-| `closed`                             | Whether the channel has closed.                                                             |
+| Member                               | Description                                                                                                                                               |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `connect(request, server, options?)` | Opens a stream for this request and returns its `Response`. `options.headers` adds headers.                                                               |
+| `send(event, data, options?)`        | Sends to every client and returns nothing. The channel sets each event's id, so `options` takes only `retry`, the reconnection delay. Throws once closed. |
+| `close()`                            | Closes every stream and drops the replay buffer. Idempotent. Also `using` disposal.                                                                       |
+| `clients`                            | Open streams.                                                                                                                                             |
+| `closed`                             | Whether the channel has closed.                                                                                                                           |
 
-Options are those of `createStream` except `headers`, plus:
+Options are those of `createStream` except `headers`, which belong to `connect`, plus:
 
-| Option    | Description                                                                                             |
-| --------- | ------------------------------------------------------------------------------------------------------- |
-| `replay`  | Events kept for clients that reconnect. Default `0` (off).                                              |
-| `onEmpty` | Called in a microtask after the last client leaves, while the channel is open. Not called on `close()`. |
+| Option    | Description                                                                                                                                                                                  |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `replay`  | Events kept for clients that reconnect. Default `0` (off).                                                                                                                                   |
+| `onEmpty` | Called in a microtask after the last client leaves, while the channel is open. Not called on `close()`. An error it throws is not caught, so it reaches the process like any uncaught error. |
 
 Every client of a channel has its own `maxBuffered` limit: a client that stops
 reading is cut off and leaves the channel, and the others never wait for it.
@@ -154,7 +154,9 @@ Once closed, `connect` answers `204 No Content`, which tells `EventSource` to
 stop reconnecting, and `send` throws `Error("channel is closed")` after
 checking its arguments. Invalid options throw from `createChannel`, as for
 `createStream`; `replay` must be a non-negative safe integer and `onEmpty` a
-function.
+function. Options trickle does not know, such as a misspelt `replay`, are
+ignored, as are `id` in `send` and `headers` in `createChannel`; TypeScript
+flags all three.
 
 ### Replay
 

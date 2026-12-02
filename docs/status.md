@@ -1,9 +1,8 @@
 # Status — 2026-12-02
-Milestone: 3 channels, replay, and scale      Phase: guard
-Done: milestone-1, milestone-2; M3 checkpoints 1–3 (reviewed, APPROVE); checkpoint 4 built and measured
-  (all M3 workloads met at 1k and 10k; docs/perf-log.md), version 0.1.0
-Now: performance guard; cleanup done (CLEAN), full gate green
-Waiting on user: nothing
-Open items: none
-Next: cleanup, guard, full gate, acceptance tester, Lessons, commit "milestone 3: channels, replay, and
-  scale", tag milestone-3 and v0.1.0 (local only; the user pushes)
+Milestone: 3 channels, replay, and scale      Phase: done (milestone-3, v0.1.0 tagged locally)
+Done: milestone-1, milestone-2, milestone-3 (all three milestones in the architecture plan)
+Now: nothing running
+Waiting on user: push the tags (`git push origin main --tags`) to publish v0.1.0 for
+  `bun add github:brielov/trickle#v0.1.0`; decide whether to reject unknown option keys at runtime
+Open items: deferred to the full pass in docs/perf-log.md (aborted getter, per-chunk drain, bench coverage)
+Next: the final pass (harden, optimize full, cleanup full, tag `complete`) when asked

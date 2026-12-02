@@ -339,7 +339,7 @@ Acceptance:
   both clients present.
 - The benchmark meets G4 at 10k clients. `bun check`, `oxlint` and `oxfmt --check` are clean.
 Workloads: all rows of the table.
-Status: planned
+Status: done (milestone-3)
 
 ## Review history
 - Round 1 (5 critics): 41 findings. 19 fixed, 5 cut to intent or left to milestone plans, 3 rejected, 0 asked.

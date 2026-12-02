@@ -38,3 +38,26 @@ sockets; Bun offers no per-request release on unix or cloned requests (F2).
   not fail (unix events every 5 s kept the stream alive; a fixed byte count the kernel could absorb).
 - `.then(ok, err)` does not catch a failure inside `ok`; use `.then(ok).catch(err)` for body reads.
 - Run lint after the last edit, not before it; one commit failed the gate that way.
+
+## Milestone 3
+
+Checkpoints 1–3 approved in round 1 and checkpoint 4 in round 2; every non-blocking finding was fixed.
+
+Acceptance (milestone 3): ACCEPT, no failures. Fixed in the README: `channel.send` returns nothing and sets
+the ids itself; an error thrown by `onEmpty` is not caught; unknown options, `id` in `send` and `headers` in
+`createChannel` are ignored (TypeScript flags them). Left for a later decision: rejecting unknown option keys
+and an `id` passed to a channel's `send` at runtime would change the public API (plain-JS users silently lose a
+misspelt `replay`). Not tested: installing `github:brielov/trickle#v0.1.0`, which exists once the user pushes
+the tag.
+
+## Lessons (milestone 3)
+- Read a profile by sample count: Bun's `--cpu-prof-md` weights samples by wall time, so sleeps inflate the
+  function that wakes up. `--heap-prof-md` is an exit snapshot, not an allocation profile.
+- When a workload misses its plan, measure the cause before amending the plan; A1 first blamed starvation
+  without counting ticks or bytes, and a reviewer had to ask.
+- Benchmark harnesses need the same care as tests: three hangs (an open socket, a never-cancelled deadline, no
+  deadline at all) and a stack overflow (`Math.max(...1M)`) were found only by running at other sizes.
+- A shared `afterEach` cleanup closed resources of concurrent slow tests; concurrent tests own their cleanup.
+- Assert every wait (`expect(await within(...)).toBe(true)`); an unchecked timeout lets a test run on a false
+  premise. Make an e2e oracle prove its path (scenario 4 now records each connect's Last-Event-ID).
+- Check a commit message with a trailer variable for the blank line; `$'\n\n'`, not "\n".
