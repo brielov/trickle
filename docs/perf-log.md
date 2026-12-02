@@ -62,3 +62,20 @@ second (174 ticks in 7 s; the same 2.7 MiB at 1k took 173 ticks in 0.24 s), so t
 broadcast. The feed now sends 16 KiB per elapsed ms, at most 3 chunks a tick, and pre-feeds 2 MiB before the
 first event (A1). Cut-off / release (cut-off plus the printed release delay), ms into the 5 s broadcast: 1k 32 / 2,819; 10k 1,025 / 2,292. Burst
 delivery time is the clients draining 1 M frames, not the server.
+
+## Milestone 3: guard (2026-12-02)
+Machine: 24 cores, 57 GB available, idle load ~1.4; `/tmp` is tmpfs, so profiles go to `.prof/` (ignored).
+Runs under `systemd-run --user --scope -p MemoryMax=20G -p MemorySwapMax=0`. Bun 1.4.5, source as shipped
+(Bun runs the TypeScript directly; there is no build).
+- Scaling, `broadcast N` send p50: 1k 0.12–0.17, 2.5k 0.32, 5k 0.62, 10k 1.09–1.16 ms; delivery p50 4 / 9 / 18 /
+  31–35 ms. Linear: ~0.12 µs per client per send. No superlinear path.
+- CPU (`bun --cpu-prof-md bench/fanout.ts broadcast 10000`): `channel.send` 78% of samples, all of it the
+  per-client `write` (57%, attributed to its first line) and `enqueue` (22% JS + native). This is the planned
+  fan-out: one queue check and one enqueue per client, the frame shared. `connect` (14%) is setup.
+- Allocation (`--heap-prof-md`, same run): one encoded frame per send, enqueued by reference; 1.0 MB retained
+  at exit after `close`, none of it per client.
+- Regression gate: idle 1k 13.0 KB (M2 12.3–12.7), 10k 6.7 KB (M2 6.3–6.4), inside the recorded RSS noise
+  (±4 MB per run). Every M3 workload meets its target (table above).
+- Fixed: nothing; guard found no mistakes.
+- Deferred to full pass: `write` reads two native getters per client (`signal.aborted`, `desiredSize`); a
+  local closed flag might trim the 57%. Micro-level, not a guard item.
