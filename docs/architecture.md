@@ -137,9 +137,9 @@ export function createChannel<E extends EventMap<E> = Record<string, unknown>>(
 - Slow client: before each enqueue, if `-desiredSize > maxBuffered` (more than `maxBuffered` bytes queued), the
   stream is cut off instead of enqueueing. So the queue never exceeds `maxBuffered` + one chunk, and a single
   event of any size reaches a reading client. Replay writes skip this check and add their bytes to a credit, so
-  later writes (live events and heartbeats alike) cut the stream off only when `desiredSize + credit < 0`. The
-  ring bounds the credit. Before each check, `credit = min(credit, maxBuffered − desiredSize)`, so the credit
-  shrinks as the replayed bytes at the front of the queue drain, and I5 holds.
+  later writes (live events and heartbeats alike) cut the stream off only when `queued − credit > maxBuffered`,
+  where `queued = −desiredSize`. The ring bounds the credit. Before each check, `credit = min(credit, queued)`,
+  so the credit shrinks as the replayed bytes at the front of the queue drain, and I5 holds.
 - Closing: one idempotent close with a reason. It clears the interval, removes the abort listener, aborts
   `signal` with the reason and notifies the owner (the channel), if any. The reasons:
   - `"closed"` (from `close()` or dispose): `server.timeout(request, 5)` then `controller.close()`. A reading
