@@ -252,7 +252,7 @@ inside fan-out, `connect` or `close`. Channel streams are not exposed, so no use
 | Broadcast of a ~150 B event | 10k clients | ≤ 5 ms server time; all delivered ≤ 500 ms (localhost) |
 | Burst: 1,000 × 150 B sent in one synchronous loop | 1k reading clients | none cut off (150 KB < 1 MiB, F8) |
 | Adversarial: 1 stalled client + 999 readers | 1k | stalled client released ≤ 10 s; reader delivery within 2× the baseline |
-| Churn: connect/disconnect | 10k cycles | object counts back to baseline; RSS growth ≤ 2 MB |
+| Churn: connect/disconnect | 10k cycles | object counts back to baseline; JS heap growth ≤ 1 MB (M2 amendment A2: RSS is allocator noise) |
 
 ## Decision Log
 | # | Choice | Alternatives | Why | Status |
@@ -364,3 +364,5 @@ Status: planned
 - M1 amendment A1: tests and test helpers live in `src/`, as in ratchet. `HeadersInit` is written `Bun.HeadersInit`,
   because the tsconfig has no DOM lib.
 - blueprint final
+- M2 amendment: the churn target is JS heap growth ≤ 1 MB, not RSS ≤ 2 MB; measured RSS swings ±4 MB with no
+  trickle code involved (perf-log, M2 churn).

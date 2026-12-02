@@ -1,6 +1,6 @@
-// Close paths leave nothing behind (I2). One table of close paths drives every
-// check: exact pairing of timers and listeners, a census of live objects, RSS
-// over many cycles, and, against a real server, requests that finish.
+// Close paths leave nothing behind (I2). One table of in-process close paths
+// drives exact pairing of timers and listeners, a census of live objects and
+// the JS heap over many cycles; a real server checks that requests finish.
 
 import { heapStats } from "bun:jsc";
 import { afterEach, expect, spyOn, test } from "bun:test";
@@ -41,9 +41,9 @@ const paths: Record<string, (request: Request, client: AbortController) => Promi
     await stream.response.body!.cancel();
     expect(stream.signal.reason).toBe("client");
   },
-  async "pre-aborted"(_, client) {
+  async "pre-aborted"(request, client) {
     client.abort();
-    const stream = createStream(new Request("http://x/", { signal: client.signal }), inert);
+    const stream = createStream(request, inert);
     expect(await stream.response.text()).toBe(":\n\n");
   },
   async slow(request) {
@@ -122,7 +122,7 @@ test("closed streams are collected", async () => {
 });
 
 // The JS heap, not RSS: RSS swings by about 4 MB over these cycles even for a
-// bare ReadableStream that trickle never touches (docs/perf-log.md).
+// bare ReadableStream that trickle never touches (docs/perf-log.md, M2 churn).
 test.skipIf(!slowSuite)(
   "the heap stays flat over 10,000 close cycles",
   async () => {

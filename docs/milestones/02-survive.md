@@ -142,7 +142,7 @@ in F5. It prints KB of RSS per client after `Bun.gc(true)`.
 | Workload | Target |
 |----------|--------|
 | idle, 1k and 10k | ≤ 16 KB per client (D5's fallback, one shared timer, if missed) |
-| churn, 10,000 cycles | RSS growth ≤ 2 MB; object counts back to baseline |
+| churn, 10,000 cycles | JS heap growth ≤ 1 MB (A2); object counts back to baseline |
 | 1 stalled + readers | stalled released within the G6 bounds; readers unaffected |
 
 Results go to `docs/perf-log.md`.
@@ -176,7 +176,8 @@ Results go to `docs/perf-log.md`.
 2. **Leak and churn.** The I2 pairing spies, request-finished cycles, in-process settle checks, heap census and
    RSS churn above. Acceptance: pass. The spy test turns red when `clearInterval` or `removeEventListener` is
    removed from `close`, or a pre-aborted stream starts an interval; the request-finished cycles turn red
-   when a close path skips the controller step.
+   when a close path skips the controller step (the `"client"` path's controller step is guarded by the
+   in-process cycles: on a real server Bun cancels the body itself).
 3. **Slow end-to-end.** `src/support.ts`, plus the G2, I5 and G6 tests above, on all three listeners, behind
    `TRICKLE_SLOW=1`. Acceptance: pass; each control fails when expected.
 4. **Idle benchmark and docs.** `bench/fanout.ts idle`, results in `docs/perf-log.md`, and README sections for
