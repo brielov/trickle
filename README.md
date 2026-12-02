@@ -55,14 +55,14 @@ never returned stays open until you close it.
 Calls `server.timeout(request, 0)` so Bun does not drop the quiet stream, and
 returns a handle:
 
-| Member                        | Description                                                        |
-| ----------------------------- | ------------------------------------------------------------------ |
-| `response`                    | The `Response` to return from the handler.                         |
-| `send(event, data, options?)` | Sends an event. Returns `false`, writing nothing, once closed.     |
-| `comment(text?)`              | Sends a comment line, which clients ignore. `false` once closed.   |
-| `close()`                     | Ends the response gracefully. Idempotent. Also `using` disposal.   |
-| `closed`                      | Whether the stream has closed.                                     |
-| `signal`                      | Aborts once on close; `signal.reason` is `"client"` or `"closed"`. |
+| Member                        | Description                                                                                                                                                           |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `response`                    | The `Response` to return from the handler.                                                                                                                            |
+| `send(event, data, options?)` | Sends an event. Returns `false`, writing nothing, once closed.                                                                                                        |
+| `comment(text?)`              | Sends a comment line, which clients ignore. `false` once closed.                                                                                                      |
+| `close()`                     | Ends the response gracefully and aborts `signal` with `"closed"`. Idempotent. Also `using` disposal.                                                                  |
+| `closed`                      | Whether the stream has closed.                                                                                                                                        |
+| `signal`                      | Aborts once on close. `signal.reason` is `"closed"` after `close()`, otherwise `"client"`: the connection ended (the client left, or `server.stop(true)` dropped it). |
 
 | Option    | Description                                                         |
 | --------- | ------------------------------------------------------------------- |

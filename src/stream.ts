@@ -50,6 +50,11 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
   server: ServerLike,
   options: StreamOptions = {},
 ): SSEStream<E> {
+  if (!(request instanceof Request)) throw new TypeError("request must be a Request");
+  if (typeof server?.timeout !== "function") throw new TypeError("server must be a Bun server");
+  if (typeof options !== "object" || options === null) {
+    throw new TypeError("options must be an object");
+  }
   // Bun sends the headers with the first body write, so the stream opens with a
   // frame; building it here also validates retry before anything is set up.
   const first = options.retry === undefined ? opener : encodeRetry(options.retry);

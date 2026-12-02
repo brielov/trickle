@@ -138,6 +138,18 @@ test("invalid options throw before anything is set up", () => {
   expect(calls).toBe(0);
 });
 
+test("a missing request, server or options object is named in the error", () => {
+  const request = new Request("http://x/");
+  const missing = undefined as unknown as Request;
+  expect(() => createStream(missing, inert)).toThrow("request must be a Request");
+  expect(() => createStream(request, undefined as unknown as ServerLike)).toThrow(
+    "server must be a Bun server",
+  );
+  expect(() => createStream(request, inert, null as unknown as {})).toThrow(
+    "options must be an object",
+  );
+});
+
 test("invalid arguments still throw on a closed stream", () => {
   const stream = createStream(new Request("http://x/"), inert);
   stream.close();

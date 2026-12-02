@@ -303,7 +303,7 @@ Acceptance:
 - A 15 s quiet stream on TCP stays open (F1).
 - A client disconnect closes the stream with `signal.reason === "client"`.
 Workloads: none.
-Status: planned
+Status: done (milestone-1)
 
 ### M2: streams that survive the real world
 Goal: heartbeat (D4), slow-client cut-off (D11) and leak-free close paths.
