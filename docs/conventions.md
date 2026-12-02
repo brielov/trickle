@@ -6,7 +6,8 @@ Read before every checkpoint. Only what the code already follows.
 - One module per component in `src/`, named for its domain: `encode.ts`, `stream.ts` (M3 adds `channel.ts`).
 - `src/index.ts` re-exports the public surface only; internals (`opener`, `encodeRetry`) are not exported.
 - Tests sit beside their module as `src/<module>.test.ts`; test-only helpers live in `src/` too
-  (`src/spec.ts`) and stay out of the `package.json` `files` allowlist, which names each shipped file.
+  (`src/spec.ts`, `src/support.ts`) and stay out of the `package.json` `files` allowlist, which names each
+  shipped file. Benchmarks live in `bench/`, one script with a mode per workload (`bench/fanout.ts idle`).
 
 ## Code
 - Each module opens with a short comment: what it is and its core idea (`src/stream.ts`).
@@ -27,6 +28,12 @@ Read before every checkpoint. Only what the code already follows.
   with `TRICKLE_PROPS=long`; failures print the seed (`TRICKLE_SEED` reproduces).
 - End-to-end tests use real `Bun.serve({ port: 0 })`, stopped in `afterEach`; slow tests set an
   explicit timeout and include a control that proves they can fail (the idle test).
+- Controls are committed tests through the public surface (an `inert` or filtering `ServerLike`, an
+  unlimited `maxBuffered`), never a manual edit of the source.
+- Tests that take seconds on real sockets run with `TRICKLE_SLOW=1`, concurrently, each on its own server
+  from `src/support.ts`, which serves TCP, `unix:` and cloned requests alike.
+- Leak checks pair each resource (interval handle, listener) instead of counting calls, and measure the JS
+  heap, not RSS (`src/survive.test.ts`).
 
 ## Tooling
 - `bun test`, `bun check`, `bunx oxlint`, `bunx oxfmt` (docs/ excluded). All clean before a commit.

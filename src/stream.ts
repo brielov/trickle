@@ -67,12 +67,12 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
     throw new TypeError("options must be an object");
   }
   const { retry, heartbeat = 5000, maxBuffered = 1 << 20 } = options;
-  // Bun sends the headers with the first body write, so the stream opens with a
-  // frame; building it here also validates retry before anything is set up.
-  const first = retry === undefined ? opener : encodeRetry(retry);
   checkCount("heartbeat", heartbeat);
   if (heartbeat > maxDelay) throw new RangeError(`heartbeat must be at most ${maxDelay} ms`);
   checkCount("maxBuffered", maxBuffered);
+  // Bun sends the headers with the first body write, so the stream opens with a
+  // frame. Building it validates retry, the last option checked before setup.
+  const first = retry === undefined ? opener : encodeRetry(retry);
   const headers = new Headers(options.headers);
   headers.set("Content-Type", "text/event-stream; charset=utf-8");
   headers.set("Cache-Control", "no-cache, no-transform");
