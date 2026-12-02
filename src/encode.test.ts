@@ -9,6 +9,7 @@ import { encodeComment, encodeEvent, encodeRetry, opener } from "./encode.ts";
 import { parse, type SpecResult } from "./spec.ts";
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+const badRetries = [-1, -1e6, 0.5, 1.5, 1e21, Number.NaN, Infinity, -0.1];
 
 describe("known answers", () => {
   test("event with every field, in field order", () => {
@@ -63,7 +64,7 @@ describe("validation", () => {
     expect(() => encodeEvent("m", "x", { id })).toThrow(TypeError),
   );
 
-  test.each([[-1], [1.5], [1e21], [Number.NaN], [Infinity]])("retry %p is refused", (retry) => {
+  test.each(badRetries.map((r) => [r]))("retry %p is refused", (retry) => {
     expect(() => encodeEvent("m", "x", { retry })).toThrow(RangeError);
     expect(() => encodeRetry(retry)).toThrow(RangeError);
   });
@@ -86,11 +87,10 @@ describe("validation", () => {
   });
 });
 
-const badRetries = [-1, -1e6, 0.5, 1e21, Number.NaN, Infinity, -0.1];
-
 // Property test. A failure prints its seed; rerun with TRICKLE_SEED=<seed>.
 
 const cases = process.env.TRICKLE_PROPS === "long" ? 200_000 : 2_000;
+const seed = Number(process.env.TRICKLE_SEED ?? Date.now() % 2 ** 31);
 
 // mulberry32: tiny, fast, and good enough to spread cases over the alphabet.
 function rng(seed: number) {
@@ -189,7 +189,6 @@ function viaEventsourceParser(r: Rand, bytes: Uint8Array): SpecResult {
 }
 
 test(`property: ${cases} generated streams round-trip through the spec parser and eventsource-parser`, () => {
-  const seed = Number(process.env.TRICKLE_SEED ?? Date.now() % 2 ** 31);
   const r = rng(seed);
   for (let i = 0; i < cases; i++) {
     const { bytes, expected } = generate(r);
@@ -211,7 +210,6 @@ test(`property: ${cases} generated streams round-trip through the spec parser an
 });
 
 test(`property: ${cases} invalid inputs throw and produce nothing`, () => {
-  const seed = Number(process.env.TRICKLE_SEED ?? Date.now() % 2 ** 31);
   const r = rng(seed);
   for (let i = 0; i < cases; i++) {
     const bad = str(r, lineSafe, 4) + pick(r, ["\r", "\n", "\0"]) + str(r, lineSafe, 4);
