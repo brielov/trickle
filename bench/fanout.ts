@@ -87,10 +87,11 @@ async function reports(children: ReturnType<typeof spawnClients>, ms = 60_000) {
   const all = Promise.all(
     children.map(async (c) => JSON.parse(await new Response(c.stdout).text()) as Report),
   );
-  const late = Bun.sleep(ms).then(() => {
-    throw new Error("a client never saw the last event");
+  let timer: Timer | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("a client never saw the last event")), ms);
   });
-  return Promise.race([all, late]);
+  return Promise.race([all, late]).finally(() => clearTimeout(timer));
 }
 
 async function idle(clients: number) {
@@ -173,7 +174,9 @@ async function channelRun(kind: "broadcast" | "burst" | "adversarial", clients: 
       });
       // Most of the fill before the first event, so the cut-off and the release
       // fall inside the broadcast even at 10k, where the feed runs slowest.
-      await until(() => fed >= 2 << 20, 10_000, "the pre-feed");
+      // A host with smaller socket buffers may cut it off during the pre-feed;
+      // the report then shows a negative time into the broadcast.
+      await until(() => fed >= 2 << 20 || cutAt > 0, 10_000, "the pre-feed");
       // Released once the only open requests are the channel's readers.
       const alone = () => cutAt > 0 && server.pendingRequests === channel.clients;
       released = until(alone, 30_000, "release").then(() => Date.now() - cutAt);

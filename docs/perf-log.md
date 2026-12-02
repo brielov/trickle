@@ -60,5 +60,5 @@ Adversarial: the stalled stream (`maxBuffered` 64 KiB) takes 2.7 MiB at either s
 (socket buffers first, F4). A first version fed it from a 1 ms `setInterval`, which at 10k fired ~25 times a
 second (174 ticks in 7 s; the same 2.7 MiB at 1k took 173 ticks in 0.24 s), so the cut-off came after the
 broadcast. The feed now sends 16 KiB per elapsed ms, at most 3 chunks a tick, and pre-feeds 2 MiB before the
-first event (A1). Cut-off / release, ms into the 5 s broadcast: 1k 32 / 2,819; 10k 1,025 / 2,292. Burst
+first event (A1). Cut-off / release (cut-off plus the printed release delay), ms into the 5 s broadcast: 1k 32 / 2,819; 10k 1,025 / 2,292. Burst
 delivery time is the clients draining 1 M frames, not the server.

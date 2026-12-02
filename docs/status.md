@@ -1,8 +1,8 @@
 # Status — 2026-12-02
-Milestone: 3 channels, replay, and scale      Phase: implement (checkpoint 4, review round 2)
+Milestone: 3 channels, replay, and scale      Phase: cleanup
 Done: milestone-1, milestone-2; M3 checkpoints 1–3 (reviewed, APPROVE); checkpoint 4 built and measured
   (all M3 workloads met at 1k and 10k; docs/perf-log.md), version 0.1.0
-Now: checkpoint 4 review fixes (adversarial feed, A1 rewritten with the measured cause, idle 10k)
+Now: cleanup (milestone mode); checkpoints 1–4 all approved
 Waiting on user: nothing
 Open items: none
 Next: cleanup, guard, full gate, acceptance tester, Lessons, commit "milestone 3: channels, replay, and
