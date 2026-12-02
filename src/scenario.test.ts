@@ -246,7 +246,7 @@ async function idleTab(
     let alwaysOne = await within(2_000, () => channel.clients === 1);
     for (const end = Date.now() + ms; Date.now() < end;) {
       await Bun.sleep(1_000);
-      if (channel.clients !== 1 && options.heartbeat !== 0) alwaysOne = false;
+      if (channel.clients !== 1) alwaysOne = false;
     }
     return { connects, errors: tab.errors(), alwaysOne };
   } finally {
@@ -266,11 +266,11 @@ for (const drain of [true, false]) {
     async () => {
       const fill = "x".repeat(16 * 1024);
       const timeouts = new Map<Request, number[]>();
-      const recording = (srv: ServerLike, path: string): ServerLike => ({
+      const recording = (srv: ServerLike, onB: boolean): ServerLike => ({
         timeout(req, seconds) {
           timeouts.set(req, [...(timeouts.get(req) ?? []), seconds]);
           // The control drops every re-arm but the first, as M2's G6 control does.
-          if (drain || path !== "/b" || seconds === 0) srv.timeout(req, seconds);
+          if (drain || !onB || seconds === 0) srv.timeout(req, seconds);
         },
       });
       const a = createChannel({ heartbeat: 0 });
@@ -279,8 +279,8 @@ for (const drain of [true, false]) {
       const { server, get, stall } = serve("tcp", (req, srv) => {
         const path = new URL(req.url).pathname;
         if (path.startsWith("/stalled")) requests[path] = req;
-        const channel = path.endsWith("b") ? b : a;
-        return channel.connect(req, recording(srv, path.endsWith("b") ? "/b" : "/a"));
+        const onB = path.endsWith("b");
+        return (onB ? b : a).connect(req, recording(srv, onB));
       });
       const sockets: Socket[] = [];
       try {
