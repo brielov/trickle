@@ -35,3 +35,5 @@ oxlint 0 warnings, bun check 0 errors.
   never checked against; it is now a separate run, checked by `clients` and `pendingRequests`. Scenario tests:
   a dead `heartbeat !== 0` condition and a made-up "/a"/"/b" string replaced by a boolean.
 - polish: nothing beyond the above.
+- Review: CLEAN. Full gate: 103 tests pass with TRICKLE_PROPS=long and TRICKLE_SLOW=1 (171 s); check, lint,
+  fmt clean. Shipped source unchanged by cleanup (326 lines without comments). Deferred to full pass: none.
