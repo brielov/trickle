@@ -97,7 +97,7 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
       controller.enqueue(chunk);
       return true;
     } catch {
-      // The client cancelled between our check and the write.
+      // Bun tore the stream down without telling us through cancel().
       close("client");
       return false;
     }

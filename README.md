@@ -74,8 +74,9 @@ returns a handle:
 Invalid arguments throw before anything is written, even on a closed stream:
 
 - `TypeError`: an empty event name; CR, LF or NUL in an event name or id; a
-  payload `JSON.stringify` cannot encode; a comment or id that is not a string;
-  a `retry` that is not a number.
+  payload `JSON.stringify` cannot encode; an event name, id or comment that is
+  not a string; a `retry` that is not a number; `headers` that `new Headers`
+  rejects.
 - `RangeError`: a `retry` that is not a non-negative safe integer.
 
 ### Typed events
