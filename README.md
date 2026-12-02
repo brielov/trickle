@@ -1,9 +1,10 @@
 # trickle
 
-Small, Bun-first Server-Sent Events. A stream pushes events to one client;
-every frame it writes follows the WHATWG event-stream format exactly, the
-stream stays open past `Bun.serve`'s idle timeout, and a client that stops
-reading is cut off before it can hold your memory.
+Small, Bun-first Server-Sent Events. A stream pushes events to one client; a
+channel broadcasts to many, and replays what a reconnecting client missed.
+Every frame follows the WHATWG event-stream format exactly, streams stay open
+past `Bun.serve`'s idle timeout, and a client that stops reading is cut off
+before it can hold your memory.
 
 ## Install
 
