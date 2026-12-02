@@ -3,7 +3,7 @@
 // way a stream can end (the client leaves, the app closes it) through a single
 // close, so cleanup happens exactly once.
 
-import { encodeComment, encodeEvent, encodeRetry, opener, type EventOptions } from "./encode.ts";
+import { encodeComment, encodeEvent, encodeRetry, opener, type SendOptions } from "./encode.ts";
 
 /** The parts of a Bun server trickle uses. A real `Bun.Server` satisfies it. */
 export interface ServerLike {
@@ -22,8 +22,6 @@ export interface StreamOptions {
   /** Extra response headers. The four SSE headers trickle sets always win. */
   headers?: Bun.HeadersInit;
 }
-
-export type SendOptions = EventOptions;
 
 export interface SSEStream<E extends EventMap<E> = Record<string, unknown>> extends Disposable {
   readonly response: Response;

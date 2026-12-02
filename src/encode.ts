@@ -24,12 +24,13 @@ export type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue };
 
-export interface EventOptions {
+/** Optional fields of an event frame. */
+export interface SendOptions {
   id?: string;
   retry?: number;
 }
 
-export function encodeEvent(event: string, data: unknown, options: EventOptions = {}): Uint8Array {
+export function encodeEvent(event: string, data: unknown, options: SendOptions = {}): Uint8Array {
   const { id, retry } = options;
   if (typeof event !== "string" || event === "" || unsafe.test(event)) {
     throw new TypeError("event must be a non-empty string without CR, LF or NUL");

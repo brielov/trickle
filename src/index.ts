@@ -1,9 +1,8 @@
-export type { JsonValue } from "./encode.ts";
+export type { JsonValue, SendOptions } from "./encode.ts";
 export {
   createStream,
   type CloseReason,
   type EventMap,
-  type SendOptions,
   type ServerLike,
   type SSEStream,
   type StreamOptions,
