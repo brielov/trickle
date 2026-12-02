@@ -192,6 +192,9 @@ Results go to `docs/perf-log.md`.
   an `error` handler. `undefined` prints nothing, and the connection is still reset. A test in a child process
   requires an empty stderr. The real-server cycles match each stream to its own handler call, because fetch
   retries a request whose reused connection was reset.
+- A2 (checkpoint 2): the churn oracle is JS heap growth of at most 1 MB over 10,000 cycles, not RSS of at most
+  2 MB. Measured over 60,000 cycles: RSS levels off at 47–50 MB but swings ±4 MB between rounds, and a bare
+  `ReadableStream` without trickle swings the same; the JS heap stays at 0.3 MB.
 
 ## Review history
 - Round 1 (DRY-RUN, VERIFIER, FAILURE-MODES): 26 findings. 18 fixed, 6 duplicates, 2 rejected. Two spikes run.

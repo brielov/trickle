@@ -121,15 +121,19 @@ test("closed streams are collected", async () => {
   expect(Math.abs(signalsAfter! - signals!)).toBeLessThanOrEqual(5);
 });
 
+// The JS heap, not RSS: RSS swings by about 4 MB over these cycles even for a
+// bare ReadableStream that trickle never touches (docs/perf-log.md).
 test.skipIf(!slowSuite)(
-  "RSS stays flat over 10,000 close cycles",
+  "the heap stays flat over 10,000 close cycles",
   async () => {
+    const heap = () => {
+      Bun.gc(true);
+      return heapStats().heapSize;
+    };
     await cycles(1_000);
-    Bun.gc(true);
-    const before = process.memoryUsage().rss;
+    const before = heap();
     await cycles(10_000);
-    Bun.gc(true);
-    expect(process.memoryUsage().rss - before).toBeLessThanOrEqual(2 * 1024 * 1024);
+    expect(heap() - before).toBeLessThanOrEqual(1024 * 1024);
   },
   { timeout: 60_000 },
 );
