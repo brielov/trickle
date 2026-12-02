@@ -207,9 +207,11 @@ test("on a real server every close path finishes its request", async () => {
     ["/using", "closed", () => read("/using")],
     ["/slow", "slow", () => read("/slow").catch(() => "errored")],
     ["/abort", "client", () => readThenAbort("/abort")],
-    ["/channel", "client", () => readThenAbort("/channel")],
   ];
-  for (const [, , run] of cases) {
+  // Channel streams have no handle with a reason; channel.clients and
+  // pendingRequests below are their check.
+  const runs = [...cases.map(([, , run]) => run), () => readThenAbort("/channel")];
+  for (const run of runs) {
     for (let batch = 0; batch < 4; batch++) await Promise.all(Array.from({ length: 50 }, run));
   }
 
