@@ -5,6 +5,7 @@
 import { heapStats } from "bun:jsc";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { type CloseReason, createStream, type ServerLike, type SSEStream } from "./stream.ts";
+import { listeners, serve, within } from "./support.ts";
 
 const inert: ServerLike = { timeout() {} };
 const slowSuite = process.env.TRICKLE_SLOW === "1";
@@ -210,3 +211,179 @@ test("a slow cut-off before the response is returned prints nothing", async () =
   expect(await child.exited).toBe(0);
   expect(await new Response(child.stderr).text()).toBe("");
 });
+
+// Six megabytes in one tick against an 8 MiB limit: a graceful close delivers
+// all of it to a client that reads.
+test("close() on a reading client delivers everything queued", async () => {
+  const frames = Array.from({ length: 375 }, (_, i) => String(i).padEnd(16_000, "y"));
+  const { server, get } = serve("tcp", (req, srv) => {
+    const stream = createStream(req, srv, { maxBuffered: 8 << 20 });
+    for (const frame of frames) stream.send("big", frame);
+    stream.close();
+    return stream.response;
+  });
+  servers.push(server);
+  const expected = ":\n\n" + frames.map((f) => `event: big\ndata: ${f}\n\n`).join("");
+  expect(await (await get("/")).text()).toBe(expected);
+});
+
+// The slow suite: real sockets and Bun's idle timeout, so each scenario takes
+// seconds. Each runs on its own server, concurrently with the others.
+const slowly = slowSuite ? test.concurrent : test.skip;
+const fill = "x".repeat(16 * 1024);
+
+/** Sends `event` every `ms` until the stream closes; returns how many were sent. */
+function pump(stream: SSEStream, event: string, data: string | (() => unknown), ms: number) {
+  let sent = 0;
+  const timer = setInterval(() => {
+    if (stream.send(event, typeof data === "string" ? data : data())) sent++;
+    else clearInterval(timer);
+  }, ms);
+  return () => sent;
+}
+
+const count = (text: string, event: string) => text.split(`event: ${event}\n`).length - 1;
+
+for (const listener of listeners) {
+  slowly(
+    `a quiet stream with default options stays open for 30 s (${listener})`,
+    async () => {
+      let stream!: SSEStream;
+      let ticks = () => 0;
+      const { server, get } = serve(listener, (req, srv) => {
+        stream = createStream(req, srv);
+        // On unix, an event 100 ms after every third heartbeat: the two must not
+        // interfere, and 15 s apart, events alone would not outlast Bun's idle timeout.
+        if (listener === "unix") setTimeout(() => (ticks = pump(stream, "tick", "t", 15_000)), 100);
+        return stream.response;
+      });
+      try {
+        const body = get("/")
+          .then((r) => r.text())
+          .catch(() => "reset");
+        await Bun.sleep(30_000);
+        expect(stream.closed).toBe(false);
+        stream.close();
+        const text = await body;
+        expect(text).not.toBe("reset");
+        expect(count(text, "tick")).toBe(ticks());
+      } finally {
+        await server.stop(true);
+      }
+    },
+    40_000,
+  );
+
+  slowly(
+    `a client that stops reading is cut off as slow; a reader is not (${listener})`,
+    async () => {
+      const bound = listener === "tcp" ? 10_000 : 16_000;
+      const streams: Record<string, SSEStream> = {};
+      let read = () => 0;
+      const { server, get, stall } = serve(listener, (req, srv) => {
+        const path = new URL(req.url).pathname;
+        const stream = createStream(req, srv, path === "/stalled" ? { maxBuffered: 65_536 } : {});
+        streams[path] = stream;
+        if (path === "/stalled") pump(stream, "fill", fill, 1);
+        else read = pump(stream, "n", "1", 100);
+        return stream.response;
+      });
+      try {
+        const reader = get("/reader").then((r) => r.text());
+        const socket = stall("/stalled");
+        // Released: the stalled stream closed and only the reader's request remains.
+        const released = () => streams["/stalled"]?.closed === true && server.pendingRequests === 1;
+        expect(await within(bound, released)).toBe(true);
+        expect(streams["/stalled"]!.signal.reason).toBe("slow");
+        expect(streams["/reader"]!.closed).toBe(false);
+        streams["/reader"]!.close();
+        expect(count(await reader, "n")).toBe(read());
+        socket.destroy();
+      } finally {
+        await server.stop(true);
+      }
+    },
+    30_000,
+  );
+}
+
+slowly(
+  "control: without heartbeat a quiet unix stream is reset by 15 s",
+  async () => {
+    let stream: SSEStream | undefined;
+    const { server, get } = serve("unix", (req, srv) => {
+      stream = createStream(req, srv, { heartbeat: 0 });
+      return stream.response;
+    });
+    try {
+      const body = get("/")
+        .then((r) => r.text())
+        .catch(() => "reset");
+      expect(await within(15_000, () => stream?.closed === true)).toBe(true);
+      expect(stream!.signal.reason).toBe("client");
+      expect(await body).toBe("reset");
+    } finally {
+      await server.stop(true);
+    }
+  },
+  20_000,
+);
+
+slowly(
+  "control: with no limit a stalled client is never cut off as slow",
+  async () => {
+    let stream: SSEStream | undefined;
+    const { server, stall } = serve("tcp", (req, srv) => {
+      stream = createStream(req, srv, { maxBuffered: Number.MAX_SAFE_INTEGER });
+      pump(stream, "fill", fill, 1);
+      return stream.response;
+    });
+    const socket = stall("/");
+    try {
+      await Bun.sleep(4_000);
+      expect(stream?.signal.aborted).toBe(false);
+    } finally {
+      stream?.close();
+      socket.destroy();
+      await server.stop(true);
+    }
+  },
+  10_000,
+);
+
+// G6: a stalled client below its limit, closed gracefully. 7 MiB is more than
+// loopback can absorb (F4), so at least 3 MiB is still queued at close.
+// The control keeps server.timeout(req, 0) but drops the drain re-arm.
+for (const drain of [true, false]) {
+  slowly(
+    drain
+      ? "close() releases a stalled client below its limit within 10 s"
+      : "control: without the drain timeout a closed stalled client is still held at 10 s",
+    async () => {
+      let stream: SSEStream | undefined;
+      const { server, stall } = serve("tcp", (req, srv) => {
+        const target: ServerLike = drain
+          ? srv
+          : { timeout: (r, seconds) => seconds === 0 && srv.timeout(r, 0) };
+        stream = createStream(req, target, { maxBuffered: 8 << 20 });
+        return stream.response;
+      });
+      const socket = stall("/");
+      try {
+        expect(await within(2_000, () => stream !== undefined)).toBe(true);
+        let accepted = 0;
+        for (let i = 0; i < 448; i++) {
+          if (stream!.send("fill", fill)) accepted++;
+          await Bun.sleep(1);
+        }
+        expect(accepted).toBe(448);
+        stream!.close();
+        expect(await within(10_000, () => server.pendingRequests === 0)).toBe(drain);
+      } finally {
+        socket.destroy();
+        await server.stop(true);
+      }
+    },
+    20_000,
+  );
+}

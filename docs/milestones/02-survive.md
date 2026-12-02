@@ -196,6 +196,8 @@ Results go to `docs/perf-log.md`.
 - A2 (checkpoint 2): the churn oracle is JS heap growth of at most 1 MB over 10,000 cycles, not RSS of at most
   2 MB. Measured over 60,000 cycles: RSS levels off at 47–50 MB but swings ±4 MB between rounds, and a bare
   `ReadableStream` without trickle swings the same; the JS heap stays at 0.3 MB.
+- A3 (checkpoint 3): on `unix:` the G2 event comes 100 ms after every third heartbeat tick, not every tick.
+  Events every 5 s keep the connection alive on their own, so the test passed with the heartbeat turned off.
 
 ## Review history
 - Round 1 (DRY-RUN, VERIFIER, FAILURE-MODES): 26 findings. 18 fixed, 6 duplicates, 2 rejected. Two spikes run.
