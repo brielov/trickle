@@ -69,13 +69,24 @@ Runs under `systemd-run --user --scope -p MemoryMax=20G -p MemorySwapMax=0`. Bun
 (Bun runs the TypeScript directly; there is no build).
 - Scaling, `broadcast N` send p50: 1k 0.12–0.17, 2.5k 0.32, 5k 0.62, 10k 1.09–1.16 ms; delivery p50 4 / 9 / 18 /
   31–35 ms. Linear: ~0.12 µs per client per send. No superlinear path.
-- CPU (`bun --cpu-prof-md bench/fanout.ts broadcast 10000`): `channel.send` 78% of samples, all of it the
-  per-client `write` (57%, attributed to its first line) and `enqueue` (22% JS + native). This is the planned
-  fan-out: one queue check and one enqueue per client, the frame shared. `connect` (14%) is setup.
-- Allocation (`--heap-prof-md`, same run): one encoded frame per send, enqueued by reference; 1.0 MB retained
-  at exit after `close`, none of it per client.
+- CPU (`bun --cpu-prof-md bench/fanout.ts broadcast 10000`), read by sample count: the markdown report weights
+  each sample by wall time, so the 50 ms sleeps land on the first sample after each wakeup and inflate `send`.
+  Of 247 samples: Bun's native drain `onReadStreamIntoSinkChunk` 97 (39%), which is delivery, one queued chunk
+  handed to a socket per client per event; `channel.send` ~114 (46%), of which `write`'s `signal.aborted` check
+  63 and its `desiredSize` read 13; the rest `connect` setup. Burst 1k: the drain is 2,778 of 2,882 samples
+  (96%), ~1.4 µs of kernel time per 150 B frame, so one socket send per queued chunk.
+- Allocation: `--heap-prof-md` is a snapshot at exit (1.0 MB retained after `close`, none per client), not an
+  allocation profile. One encoded frame per send, enqueued by reference, is from reading the code.
+- Burst scaling (after fixing a `Math.max(...)` spread that overflowed at 4k): send p50 0.10 / 0.20 / 0.38 /
+  0.75 ms at 1k / 2k / 4k / 8k, delivery p50 1.4 / 3.7 / 7.2 / 15.0 s, none cut off. Linear.
 - Regression gate: idle 1k 13.0 KB (M2 12.3–12.7), 10k 6.7 KB (M2 6.3–6.4), inside the recorded RSS noise
   (±4 MB per run). Every M3 workload meets its target (table above).
 - Fixed: nothing; guard found no mistakes.
-- Deferred to full pass: `write` reads two native getters per client (`signal.aborted`, `desiredSize`); a
-  local closed flag might trim the 57%. Micro-level, not a guard item.
+- Audit (perf-auditor, GUARD): timings confirmed; B1 (profile misread) and O1 (burst overflow) fixed above.
+- Deferred to full pass:
+  - `write`'s `signal.aborted` getter: 63 of ~114 `send` samples at broadcast 10k. A local closed flag, set in
+    `close`, could cut up to ~0.6 ms of 1.1 ms; the target is met with ~4x headroom.
+  - Per-chunk drain (`onReadStreamIntoSinkChunk`, 96% of burst samples): try a stream that writes several
+    queued frames per socket write (e.g. `type: "direct"`), only if it keeps the `maxBuffered`/credit
+    semantics. Changes the stream substrate; high risk.
+  - Benchmarks: an idle variant through `channel.connect`; min–max of 2+ runs and the load per row.

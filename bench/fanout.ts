@@ -55,7 +55,7 @@ async function client(port: number, n: number, path: string, events: number) {
           const report: Report = {
             count: latencies.length,
             p50: median(latencies),
-            max: Math.max(...latencies),
+            max: latencies.reduce((a, b) => Math.max(a, b)), // a spread of 1M+ overflows the stack
           };
           console.log(JSON.stringify(report));
           process.exit(0);
