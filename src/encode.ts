@@ -8,7 +8,10 @@ const encoder = new TextEncoder();
 const lineEnd = /\r\n|\r|\n/;
 const unsafe = /[\r\n\0]/;
 
-/** The first bytes of every stream: an empty comment that flushes the headers. */
+/**
+ * The first bytes of every stream: an empty comment that flushes the headers.
+ * Shared by every stream, so it must never be written to.
+ */
 export const opener = encoder.encode(":\n\n");
 
 /** A value JSON.stringify can encode, for typing payloads in an event map. */

@@ -59,7 +59,7 @@ returns a handle:
 | ----------------------------- | ------------------------------------------------------------------ |
 | `response`                    | The `Response` to return from the handler.                         |
 | `send(event, data, options?)` | Sends an event. Returns `false`, writing nothing, once closed.     |
-| `comment(text?)`              | Sends a comment line, which clients ignore.                        |
+| `comment(text?)`              | Sends a comment line, which clients ignore. `false` once closed.   |
 | `close()`                     | Ends the response gracefully. Idempotent. Also `using` disposal.   |
 | `closed`                      | Whether the stream has closed.                                     |
 | `signal`                      | Aborts once on close; `signal.reason` is `"client"` or `"closed"`. |
@@ -71,10 +71,12 @@ returns a handle:
 
 `send` options are `id` (the client's `Last-Event-ID`) and `retry`.
 
-Invalid arguments throw before anything is written: a `TypeError` for an empty
-event name, CR, LF or NUL in an event name or id, or a payload
-`JSON.stringify` cannot encode; a `RangeError` for a `retry` that is not a
-non-negative whole number.
+Invalid arguments throw before anything is written, even on a closed stream:
+
+- `TypeError`: an empty event name; CR, LF or NUL in an event name or id; a
+  payload `JSON.stringify` cannot encode; a comment or id that is not a string;
+  a `retry` that is not a number.
+- `RangeError`: a `retry` that is not a non-negative safe integer.
 
 ### Typed events
 
@@ -90,8 +92,9 @@ stream.send("progress", { pct: 50 }); // checked against Events["progress"]
 - A payload is split into one `data:` line per line, so clients receive its
   line endings (`\r\n`, `\r`, `\n`) as `\n`.
 - Strings are encoded as UTF-8; lone surrogates become U+FFFD.
-- Every stream starts with an empty comment (`:`), so headers reach the client
-  at once.
+- Every stream starts with a frame written at once, so headers reach the client
+  without waiting for the first event: the `retry` frame if that option is set,
+  otherwise an empty comment (`:`).
 
 ## License
 

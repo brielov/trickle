@@ -157,9 +157,11 @@ test("using closes the stream at the end of the block", () => {
 });
 
 test("close is idempotent and a later client abort changes nothing", async () => {
-  const stream = createStream(new Request("http://x/"), inert);
+  const client = new AbortController();
+  const stream = createStream(new Request("http://x/", { signal: client.signal }), inert);
   stream.close();
   stream.close();
+  client.abort();
   expect(stream.signal.reason).toBe("closed");
   expect(await stream.response.text()).toBe(":\n\n");
 });
@@ -197,6 +199,8 @@ test(
   { timeout: 20_000 },
 );
 
+// README.md#Usage, adapted: imports ./stream.ts instead of "trickle", listens on
+// port 0, and sleeps 1 ms instead of 100 ms between events.
 test("the README usage example runs", async () => {
   const server = Bun.serve({
     port: 0,

@@ -51,10 +51,19 @@ test("an event with no data is not dispatched and drops its type", () => {
   expect(run("event: tick\n\ndata: x\n\n").events).toEqual([message("x")]);
 });
 
+test("the last event id carries over to later events", () => {
+  expect(run("id: 7\ndata: a\n\ndata: b\n\n").events).toEqual([
+    message("a", "7"),
+    message("b", "7"),
+  ]);
+});
+
 test("an id containing NUL is ignored", () => {
   expect(run("id: a\0b\ndata: x\n\n").events).toEqual([message("x")]);
 });
 
+// An empty retry value is read as "not digits", as browsers do; the encoder
+// never writes one.
 test("retry takes ASCII digits only", () => {
   expect(run("retry: 1500\nretry: 7\n\n").retries).toEqual([1500, 7]);
   expect(run("retry: 1e3\nretry: -1\nretry:\nretry: 1 \n\n").retries).toEqual([]);

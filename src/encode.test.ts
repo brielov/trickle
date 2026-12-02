@@ -86,6 +86,8 @@ describe("validation", () => {
   });
 });
 
+const badRetries = [-1, -1e6, 0.5, 1e21, Number.NaN, Infinity, -0.1];
+
 // Property test. A failure prints its seed; rerun with TRICKLE_SEED=<seed>.
 
 const cases = process.env.TRICKLE_PROPS === "long" ? 200_000 : 2_000;
@@ -144,8 +146,10 @@ function payload(r: Rand): unknown {
 
 // Generates a stream of frames and the result the spec says a client sees.
 function generate(r: Rand): { bytes: Uint8Array; expected: SpecResult } {
-  const frames: Uint8Array[] = [opener];
   const expected: SpecResult = { events: [], retries: [] };
+  const opening = r() < 0.3 ? Math.floor(r() * 1e9) : undefined;
+  const frames: Uint8Array[] = [opening === undefined ? opener : encodeRetry(opening)];
+  if (opening !== undefined) expected.retries.push(opening);
   let lastEventId = "";
   for (let n = 1 + Math.floor(r() * 6); n > 0; n--) {
     if (r() < 0.2) {
@@ -217,7 +221,7 @@ test(`property: ${cases} invalid inputs throw and produce nothing`, () => {
         ? () => encodeEvent(bad, "x")
         : which === 1
           ? () => encodeEvent("m", "x", { id: bad })
-          : () => encodeEvent("m", "x", { retry: -1 - Math.floor(r() * 1e6) });
+          : () => encodeEvent("m", "x", { retry: pick(r, badRetries) });
     const expected = which === 2 ? RangeError : TypeError;
     try {
       attempt();
