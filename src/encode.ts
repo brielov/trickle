@@ -1,0 +1,70 @@
+// The event-stream wire format (WHATWG HTML §9.2). Each function returns one
+// complete frame, ending in the blank line that dispatches it. Input is checked
+// here, once, so a frame that leaves this module is always well-formed: a
+// payload is split on every line ending a client recognises, and fields that
+// must stay on one line are refused if they cannot.
+
+const encoder = new TextEncoder();
+const lineEnd = /\r\n|\r|\n/;
+const unsafe = /[\r\n\0]/;
+
+/** The first bytes of every stream: an empty comment that flushes the headers. */
+export const opener = encoder.encode(":\n\n");
+
+/** A value JSON.stringify can encode, for typing payloads in an event map. */
+export type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | { toJSON(): unknown }
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
+export interface EventOptions {
+  id?: string;
+  retry?: number;
+}
+
+export function encodeEvent(event: string, data: unknown, options: EventOptions = {}): Uint8Array {
+  const { id, retry } = options;
+  if (typeof event !== "string" || event === "" || unsafe.test(event)) {
+    throw new TypeError("event must be a non-empty string without CR, LF or NUL");
+  }
+  if (id !== undefined && (typeof id !== "string" || unsafe.test(id))) {
+    throw new TypeError("id must be a string without CR, LF or NUL");
+  }
+  if (retry !== undefined) checkRetry(retry);
+  const payload = typeof data === "string" ? data : JSON.stringify(data);
+  if (payload === undefined) throw new TypeError("data must be a string or JSON-serializable");
+
+  let frame = id === undefined ? "" : `id: ${id}\n`;
+  frame += `event: ${event}\n`;
+  if (retry !== undefined) frame += `retry: ${retry}\n`;
+  return encoder.encode(frame + prefixLines("data: ", payload) + "\n");
+}
+
+export function encodeComment(text = ""): Uint8Array {
+  if (typeof text !== "string") throw new TypeError("comment must be a string");
+  return text === "" ? opener : encoder.encode(prefixLines(": ", text) + "\n");
+}
+
+export function encodeRetry(ms: number): Uint8Array {
+  checkRetry(ms);
+  return encoder.encode(`retry: ${ms}\n\n`);
+}
+
+// Clients ignore a retry that is not all ASCII digits, so anything String()
+// would print otherwise (fractions, exponents, signs) is refused.
+export function checkRetry(ms: number): void {
+  if (typeof ms !== "number") throw new TypeError("retry must be a number");
+  if (!Number.isSafeInteger(ms) || ms < 0) {
+    throw new RangeError("retry must be a non-negative safe integer");
+  }
+}
+
+function prefixLines(prefix: string, text: string): string {
+  let out = "";
+  for (const line of text.split(lineEnd)) out += prefix + line + "\n";
+  return out;
+}
