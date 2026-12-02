@@ -52,11 +52,13 @@ children report latency summaries on exit (delivery p50 is the median of the fou
 | broadcast | 1k | 0.17 / 0.90 ms | 4 / 12 ms | 100,000 / 100,000 | |
 | broadcast | 10k | 1.09 / 2.20 ms | 31 / 97 ms | 1,000,000 / 1,000,000 | ≤ 5 ms; ≤ 500 ms: met |
 | burst (1,000 events, one loop) | 1k | 0.09 / 2.30 ms | 1,345 / 2,520 ms | 1,000,000; none cut off | none cut off: met |
-| adversarial | 1k | 0.14 / 0.68 ms | 4 / 14 ms | 99,900 / 99,900 | released ≤ 10 s; p50 ≤ 2× broadcast: met |
-| adversarial | 10k | 1.14 / 2.28 ms | 33 / 97 ms | 999,900 / 999,900 | met |
-| idle | 1k | | | | 13.0 KB/client (M2: 12.3): ≤ 16 KB, met |
+| adversarial | 1k | 0.14 / 0.48 ms | 4 / 11 ms | 99,900 / 99,900 | released ≤ 10 s; p50 ≤ 2× broadcast: met |
+| adversarial | 10k | 1.12 / 2.02 ms | 33 / 100 ms | 999,900 / 999,900 | met |
+| idle | 1k / 10k | | | | 13.0 / 6.7 KB per client (M2: 12.3 / 6.4): ≤ 16 KB, met |
 
-Adversarial: the stalled stream (`maxBuffered` 64 KiB, 16 KiB every 1 ms) was cut off as `"slow"` 237 ms into
-the broadcast at 1k and released 2.7 s later. At 10k its feed timer runs less often while each `send` writes
-to 10k sockets, so the cut-off came at 7.2 s, 2 s after the last event, and the release 3.3 s after that
-(amendment A1). Burst delivery time is the clients draining 1 M frames, not the server.
+Adversarial: the stalled stream (`maxBuffered` 64 KiB) takes 2.7 MiB at either size before it is cut off
+(socket buffers first, F4). A first version fed it from a 1 ms `setInterval`, which at 10k fired ~25 times a
+second (174 ticks in 7 s; the same 2.7 MiB at 1k took 173 ticks in 0.24 s), so the cut-off came after the
+broadcast. The feed now sends 16 KiB per elapsed ms, at most 3 chunks a tick, and pre-feeds 2 MiB before the
+first event (A1). Cut-off / release, ms into the 5 s broadcast: 1k 32 / 2,819; 10k 1,025 / 2,292. Burst
+delivery time is the clients draining 1 M frames, not the server.

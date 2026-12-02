@@ -183,9 +183,9 @@ The worst case for memory is every client full at once:
   N × `maxBuffered` (10,000 × 1 MiB is 10 GB). Lower `maxBuffered` when you
   expect many streams and no bursts.
 - `createChannel`: every client queues the same encoded bytes, so the payload is
-  held once, plus about 40 bytes per queued event per client.
+  held once, plus up to about 40 bytes per queued event per client.
 - A mass reconnect to a replay channel: C clients each replaying R events queue
-  R × C of those 40-byte records (10,000 × 1,000 is about 400 MB). Replay is
+  R × C of those records (10,000 × 1,000 is up to about 400 MB). Replay is
   exempt from `maxBuffered`, so size `replay` with this in mind.
 
 ### Behind a proxy
@@ -193,11 +193,12 @@ The worst case for memory is every client full at once:
 trickle sends `X-Accel-Buffering: no` and a heartbeat every 5 seconds, which
 covers the usual proxies:
 
-- **nginx** stops buffering on that header. Set `proxy_http_version 1.1;`, and
-  keep `proxy_read_timeout` (60 s by default) above the heartbeat.
+- **nginx** stops buffering on that header. Before nginx 1.29.7, set
+  `proxy_http_version 1.1;`. Keep `proxy_read_timeout` (60 s by default) above
+  the heartbeat.
 - **Caddy** flushes `text/event-stream` responses as they are written.
-- **Cloudflare** closes a connection idle for 100 seconds; the heartbeat keeps
-  it busy.
+- **Cloudflare** ends a response that sends nothing for its proxy read timeout
+  (125 s by default); the heartbeat keeps it busy.
 
 With `heartbeat: 0`, keep every timeout on the way above your quietest gap.
 

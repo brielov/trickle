@@ -82,10 +82,15 @@ function spawnClients(port: number, n: number, path: string, events = 0) {
   });
 }
 
-async function reports(children: ReturnType<typeof spawnClients>) {
-  return Promise.all(
+/** The children's reports. A child that never sees the last event fails the run. */
+async function reports(children: ReturnType<typeof spawnClients>, ms = 60_000) {
+  const all = Promise.all(
     children.map(async (c) => JSON.parse(await new Response(c.stdout).text()) as Report),
   );
+  const late = Bun.sleep(ms).then(() => {
+    throw new Error("a client never saw the last event");
+  });
+  return Promise.race([all, late]);
 }
 
 async function idle(clients: number) {
@@ -139,6 +144,8 @@ async function channelRun(kind: "broadcast" | "burst" | "adversarial", clients: 
     const results = reports(children);
 
     let cutAt = 0;
+    let ticks = 0;
+    let fed = 0;
     let released = Promise.resolve(0);
     if (kind === "adversarial") {
       stalledSocket = connect(server.port!, "127.0.0.1");
@@ -148,11 +155,25 @@ async function channelRun(kind: "broadcast" | "burst" | "adversarial", clients: 
       socket.write("GET /stalled HTTP/1.1\r\nHost: x\r\n\r\n");
       await until(() => stalled !== undefined, 5_000, "the stalled stream");
       const fill = "x".repeat(16 << 10);
-      const feed = setInterval(() => stalled!.send("fill", fill), 1);
+      // 16 KiB per elapsed ms, however often the timer runs: under 10k-client
+      // fan-out a 1 ms interval fires only ~25 times a second. At most three
+      // chunks a tick, under maxBuffered, so the socket buffers fill first as
+      // they would for a real stalled client, instead of one batch cutting it off.
+      const feedFrom = Date.now();
+      const feed = setInterval(() => {
+        ticks++;
+        for (let i = 0; i < 3 && fed < (Date.now() - feedFrom + 1) * fill.length; i++) {
+          if (!stalled!.send("fill", fill)) break;
+          fed += fill.length;
+        }
+      }, 1);
       stalled!.signal.addEventListener("abort", () => {
         clearInterval(feed);
         cutAt = Date.now();
       });
+      // Most of the fill before the first event, so the cut-off and the release
+      // fall inside the broadcast even at 10k, where the feed runs slowest.
+      await until(() => fed >= 2 << 20, 10_000, "the pre-feed");
       // Released once the only open requests are the channel's readers.
       const alone = () => cutAt > 0 && server.pendingRequests === channel.clients;
       released = until(alone, 30_000, "release").then(() => Date.now() - cutAt);
@@ -181,6 +202,7 @@ async function channelRun(kind: "broadcast" | "burst" | "adversarial", clients: 
       const into = cutAt - broadcastAt;
       line.push(
         `stalled ${stalled!.signal.reason} ${into} ms into the ${events * 50} ms broadcast, released ${releasedAfter} ms after`,
+        `fed ${(fed / 2 ** 20).toFixed(1)} MiB in ${ticks} ticks before the cut-off, 2 MiB of it before the broadcast`,
       );
     }
     console.log(line.join("\n  "));

@@ -189,10 +189,10 @@ Results go to `docs/perf-log.md`. If `broadcast` misses at 10k, profile before c
    excluding comments.
 
 ## Amendments
-- **A1** (checkpoint 4): at 10k the adversarial stall is cut off after the broadcast, not during it: its 1 ms
-  feed timer is starved while each `send` writes to 10k sockets. The cut-off and release still meet their
-  bounds and reader delivery is unaffected (p50 33 vs 31 ms), so the workload stands; the benchmark prints
-  when the cut-off came. Cut-off during fan-out is covered by I3 and scenario 5.
+- **A1** (checkpoint 4): the adversarial feed is 16 KiB per elapsed ms (at most 3 chunks a tick) with 2 MiB
+  fed before the first event, not one chunk per 1 ms tick. Measured: under 10k-client fan-out the 1 ms timer
+  fires ~25 times a second, so a per-tick feed was cut off only after the broadcast. With the change the
+  cut-off and release fall inside the broadcast at 1k and 10k (docs/perf-log.md).
 
 ## Review history
 - Round 1 (DRY-RUN, VERIFIER, FAILURE-MODES, DATA-LAYOUT): 7 blockers, 21 non-blocking; all real, none rejected
