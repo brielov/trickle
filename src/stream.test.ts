@@ -208,7 +208,7 @@ test("a client that stops reading is cut off as slow and its socket released", a
   expect(await reason).toBe("slow");
   expect(stream.send("m", "x")).toBe(false);
   expect(timeouts).toEqual([0, 1]);
-  expect(await stream.response.text().catch((e: Error) => e.message)).toBe("client too slow");
+  expect(await stream.response.text().then(String, () => "errored")).toBe("errored");
 });
 
 test("an event larger than maxBuffered still reaches a reading client", async () => {

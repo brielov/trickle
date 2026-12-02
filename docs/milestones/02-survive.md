@@ -186,6 +186,12 @@ Results go to `docs/perf-log.md`.
    `unix:` and behind clones relies on the heartbeat. Acceptance: the 1k and 10k numbers are recorded and meet the target, or D5's fallback is applied and re-measured.
 
 ## Amendments
+- A1 (checkpoint 2): the `"slow"` close calls `controller.error()` with no reason, as the architecture
+  says, not `error(new Error("client too slow"))`. Probed on Bun 1.4.5: a body errored before Bun's first
+  read (a cut-off inside the handler) prints its reason to stderr once per client, about 11 lines, even with
+  an `error` handler. `undefined` prints nothing, and the connection is still reset. A test in a child process
+  requires an empty stderr. The real-server cycles match each stream to its own handler call, because fetch
+  retries a request whose reused connection was reset.
 
 ## Review history
 - Round 1 (DRY-RUN, VERIFIER, FAILURE-MODES): 26 findings. 18 fixed, 6 duplicates, 2 rejected. Two spikes run.

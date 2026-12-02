@@ -100,7 +100,8 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
   // A slow client gets its queue discarded and its socket dropped within about
   // a second; a graceful close leaves the queue to drain for drainSeconds.
   // Neither close() nor error() alone frees a socket that stopped reading:
-  // only the idle timeout, re-armed here, does.
+  // only the idle timeout, re-armed here, does. error() takes no reason: Bun
+  // prints any other value for a body that fails before its first read.
   function close(reason: CloseReason): void {
     if (aborter.signal.aborted) return;
     clearInterval(ticker);
@@ -111,7 +112,7 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
       else if (reason === "closed") server.timeout(request, drainSeconds);
     } finally {
       try {
-        if (reason === "slow") controller.error(new Error("client too slow"));
+        if (reason === "slow") controller.error();
         else controller.close();
       } catch {
         // Already cancelled by the client: the end close wants.
