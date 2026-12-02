@@ -45,9 +45,8 @@ Checkpoints 1–3 approved in round 1 and checkpoint 4 in round 2; every non-blo
 
 Acceptance (milestone 3): ACCEPT, no failures. Fixed in the README: `channel.send` returns nothing and sets
 the ids itself; an error thrown by `onEmpty` is not caught; unknown options, `id` in `send` and `headers` in
-`createChannel` are ignored (TypeScript flags them). Left for a later decision: rejecting unknown option keys
-and an `id` passed to a channel's `send` at runtime would change the public API (plain-JS users silently lose a
-misspelt `replay`). Not tested: installing `github:brielov/trickle#v0.1.0`, which exists once the user pushes
+`createChannel` are ignored (TypeScript flags them). Decided by the user: unknown option keys and an `id` passed
+to a channel's `send` stay a TypeScript error only; no runtime check. Not tested: installing `github:brielov/trickle#v0.1.0`, which exists once the user pushes
 the tag.
 
 ## Lessons (milestone 3)
