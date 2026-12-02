@@ -42,3 +42,21 @@ timer costs ~1 KB at 1k, so D5's shared timer is not needed. Target ≤ 16 KB: m
   encoded frame. Heartbeat writes the shared `opener` by reference.
 - Churn: JS heap flat over 10,000 cycles (A2).
 - Deferred: none. Kept: one `setInterval` per stream (D5), ~1 KB per client at 1k.
+
+## Milestone 3: channels (2026-12-02)
+`bun bench/fanout.ts <mode> N`: raw-socket clients in 4 processes; each event carries its send time, and
+children report latency summaries on exit (delivery p50 is the median of the four children's medians).
+
+| Mode | N | `send` p50 / max | Delivery p50 / max | Received | Target |
+|------|---|------------------|--------------------|----------|--------|
+| broadcast | 1k | 0.17 / 0.90 ms | 4 / 12 ms | 100,000 / 100,000 | |
+| broadcast | 10k | 1.09 / 2.20 ms | 31 / 97 ms | 1,000,000 / 1,000,000 | ≤ 5 ms; ≤ 500 ms: met |
+| burst (1,000 events, one loop) | 1k | 0.09 / 2.30 ms | 1,345 / 2,520 ms | 1,000,000; none cut off | none cut off: met |
+| adversarial | 1k | 0.14 / 0.68 ms | 4 / 14 ms | 99,900 / 99,900 | released ≤ 10 s; p50 ≤ 2× broadcast: met |
+| adversarial | 10k | 1.14 / 2.28 ms | 33 / 97 ms | 999,900 / 999,900 | met |
+| idle | 1k | | | | 13.0 KB/client (M2: 12.3): ≤ 16 KB, met |
+
+Adversarial: the stalled stream (`maxBuffered` 64 KiB, 16 KiB every 1 ms) was cut off as `"slow"` 237 ms into
+the broadcast at 1k and released 2.7 s later. At 10k its feed timer runs less often while each `send` writes
+to 10k sockets, so the cut-off came at 7.2 s, 2 s after the last event, and the release 3.3 s after that
+(amendment A1). Burst delivery time is the clients draining 1 M frames, not the server.

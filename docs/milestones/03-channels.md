@@ -189,6 +189,10 @@ Results go to `docs/perf-log.md`. If `broadcast` misses at 10k, profile before c
    excluding comments.
 
 ## Amendments
+- **A1** (checkpoint 4): at 10k the adversarial stall is cut off after the broadcast, not during it: its 1 ms
+  feed timer is starved while each `send` writes to 10k sockets. The cut-off and release still meet their
+  bounds and reader delivery is unaffected (p50 33 vs 31 ms), so the workload stands; the benchmark prints
+  when the cut-off came. Cut-off during fan-out is covered by I3 and scenario 5.
 
 ## Review history
 - Round 1 (DRY-RUN, VERIFIER, FAILURE-MODES, DATA-LAYOUT): 7 blockers, 21 non-blocking; all real, none rejected

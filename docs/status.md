@@ -1,5 +1,5 @@
 # Status — 2026-12-02
-Milestone: 3 channels, replay, and scale      Phase: implement (checkpoint 4)
+Milestone: 3 channels, replay, and scale      Phase: implement (checkpoint 4, in review)
 Done: milestone-1, milestone-2; M3 checkpoints 1–3 (all reviewed, APPROVE; review notes fixed)
 Now: checkpoint 4. Bench modes broadcast/burst/adversarial written in bench/fanout.ts;
   README sizing and proxy sections written. broadcast 1000: send p50 0.17 ms, max 0.90 ms,

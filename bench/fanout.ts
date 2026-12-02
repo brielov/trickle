@@ -132,6 +132,7 @@ async function channelRun(kind: "broadcast" | "burst" | "adversarial", clients: 
     },
   });
   const readers = kind === "adversarial" ? clients - 1 : clients;
+  let stalledSocket: ReturnType<typeof connect> | undefined;
   const children = spawnClients(server.port!, readers, "/", events);
   try {
     await until(() => channel.clients === readers, 60_000, `${readers} clients`);
@@ -140,7 +141,8 @@ async function channelRun(kind: "broadcast" | "burst" | "adversarial", clients: 
     let cutAt = 0;
     let released = Promise.resolve(0);
     if (kind === "adversarial") {
-      const socket = connect(server.port!, "127.0.0.1");
+      stalledSocket = connect(server.port!, "127.0.0.1");
+      const socket = stalledSocket;
       socket.pause();
       socket.on("error", () => {});
       socket.write("GET /stalled HTTP/1.1\r\nHost: x\r\n\r\n");
@@ -151,17 +153,18 @@ async function channelRun(kind: "broadcast" | "burst" | "adversarial", clients: 
         clearInterval(feed);
         cutAt = Date.now();
       });
-      released = until(() => server.pendingRequests === readers, 30_000, "release").then(
-        () => Date.now() - cutAt,
-      );
+      // Released once the only open requests are the channel's readers.
+      const alone = () => cutAt > 0 && server.pendingRequests === channel.clients;
+      released = until(alone, 30_000, "release").then(() => Date.now() - cutAt);
     }
 
+    const broadcastAt = Date.now();
     const sendTimes: number[] = [];
     for (let n = 0; n < events; n++) {
       const start = performance.now();
       channel.send("tick", { t: Date.now(), n, pad });
       sendTimes.push(performance.now() - start);
-      if (kind !== "burst") await Bun.sleep(50);
+      if (kind !== "burst" && n < events - 1) await Bun.sleep(50);
     }
     // A cut-off happens inside send, so this counts every client cut off.
     const connected = channel.clients;
@@ -174,11 +177,16 @@ async function channelRun(kind: "broadcast" | "burst" | "adversarial", clients: 
       `received ${received}/${readers * events}  connected after the last send ${connected}`,
     ];
     if (kind === "adversarial") {
-      line.push(`stalled ${stalled!.signal.reason}, released ${await released} ms after`);
+      const releasedAfter = await released;
+      const into = cutAt - broadcastAt;
+      line.push(
+        `stalled ${stalled!.signal.reason} ${into} ms into the ${events * 50} ms broadcast, released ${releasedAfter} ms after`,
+      );
     }
     console.log(line.join("\n  "));
   } finally {
     for (const child of children) child.kill();
+    stalledSocket?.destroy();
     channel.close();
     await server.stop(true);
   }

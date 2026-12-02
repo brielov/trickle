@@ -1,6 +1,6 @@
 {
   "name": "trickle",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Small, Bun-first Server-Sent Events: one stream per request, and broadcast channels.",
   "keywords": [
     "bun",
