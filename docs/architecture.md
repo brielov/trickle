@@ -320,7 +320,7 @@ Acceptance:
 - I2 holds after 1,000 cycles over every close path. The leak and churn checks pass.
 - The idle benchmark at 1k and 10k is ≤ 16 KB per client, or D5's fallback is applied.
 Workloads: idle, churn, stalled-client.
-Status: planned
+Status: done (milestone-2)
 
 ### M3: channels, replay, and scale
 Goal: `createChannel` with typed events, replay, `onEmpty` and `using`. Brief scenarios 2–5 pass. Benchmark at

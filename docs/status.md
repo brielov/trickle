@@ -1,7 +1,7 @@
 # Status — 2026-12-02
-Milestone: 2 streams that survive the real world      Phase: close (full gate)
-Done: plan; checkpoints 1–4 approved; cleanup CLEAN; guard (idle 12.3 / 6.4 KB)
-Now: full gate (long properties, slow suite, benchmarks), then acceptance
+Milestone: 2 streams that survive the real world      Phase: done (tag milestone-2)
+Done: plan, checkpoints 1–4, cleanup (CLEAN), guard (idle 12.7 / 6.3 KB), full gate, acceptance (ACCEPT)
+Now: nothing
 Waiting on user: nothing
 Open items: none
-Next: lessons, tag milestone-2
+Next: /build-milestone 3 (channels, replay, 10k fan-out benchmark, tag v0.1.0)

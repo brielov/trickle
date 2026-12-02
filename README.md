@@ -67,12 +67,12 @@ instead of the original. Returns a handle:
 | `closed`                      | Whether the stream has closed.                                                                                                                                                                              |
 | `signal`                      | Aborts once on close. `signal.reason` is `"closed"` after `close()`, `"slow"` when the client was cut off, otherwise `"client"`: the connection ended (the client left, or `server.stop(true)` dropped it). |
 
-| Option        | Description                                                                   |
-| ------------- | ----------------------------------------------------------------------------- |
-| `retry`       | Reconnection delay in ms, sent once at the start of the stream.               |
-| `heartbeat`   | Milliseconds between keep-alive comments. Default 5000; `0` turns them off.   |
-| `maxBuffered` | Bytes queued for this client before it is cut off as `"slow"`. Default 1 MiB. |
-| `headers`     | Extra response headers. trickle's SSE headers always take priority.           |
+| Option        | Description                                                                                                                                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `retry`       | Reconnection delay in ms, sent once at the start of the stream.                                                                                                                                              |
+| `heartbeat`   | Milliseconds between keep-alive comments. Default 5000; `0` turns them off, and then a quiet stream on a `unix:` listener or behind `new Request(req)` is dropped by Bun's idle timeout (reason `"client"`). |
+| `maxBuffered` | Bytes queued for this client before it is cut off as `"slow"`. Default 1 MiB.                                                                                                                                |
+| `headers`     | Extra response headers. trickle's SSE headers always take priority.                                                                                                                                          |
 
 `send` options are `id` (the client's `Last-Event-ID`) and `retry`.
 
@@ -99,8 +99,9 @@ before returning its response.
 
 The socket of a client that stopped reading is released within a few seconds
 on TCP. On a `unix:` listener or behind `new Request(req)`, Bun's `idleTimeout`
-releases it instead, after about 12 s by default. With `idleTimeout: 0` there,
-it is never released: keep the default.
+releases it instead, after about 12 s by default, and Bun logs `Bun.serve()
+timed out a request` when it does. That warning is expected: keep the default
+`idleTimeout`. With `idleTimeout: 0` there, the socket is never released.
 
 A stream that sends nothing but heartbeats takes months to fill its queue, so
 `maxBuffered` protects busy streams, not quiet ones.
