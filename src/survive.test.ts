@@ -69,7 +69,7 @@ async function cycles(n: number, onRequest: (request: Request) => void = () => {
 test("every close path clears its heartbeat and removes its abort listener", async () => {
   const started = spyOn(globalThis, "setInterval");
   const cleared = spyOn(globalThis, "clearInterval");
-  const listeners = new Set<unknown>();
+  const attached = new Set<unknown>();
   try {
     await cycles(1_000, (request) => {
       // Scoped to the request's own signal: listeners the test or the runtime
@@ -80,7 +80,7 @@ test("every close path clears its heartbeat and removes its abort listener", asy
         listener: unknown,
         options?: unknown,
       ) {
-        listeners.add(listener);
+        attached.add(listener);
         EventTarget.prototype.addEventListener.call(
           this,
           type,
@@ -93,7 +93,7 @@ test("every close path clears its heartbeat and removes its abort listener", asy
         type: string,
         listener: unknown,
       ) {
-        listeners.delete(listener);
+        attached.delete(listener);
         EventTarget.prototype.removeEventListener.call(this, type, listener as never);
       });
     });
@@ -101,7 +101,7 @@ test("every close path clears its heartbeat and removes its abort listener", asy
     for (const [handle] of cleared.mock.calls) live.delete(handle);
     expect(started.mock.calls.length).toBeGreaterThan(0);
     expect(live.size).toBe(0);
-    expect(listeners.size).toBe(0);
+    expect(attached.size).toBe(0);
   } finally {
     started.mockRestore();
     cleared.mockRestore();
@@ -143,56 +143,49 @@ test.skipIf(!slowSuite)(
 test("on a real server every close path finishes its request", async () => {
   // fetch retries a request whose reused connection was reset, so each stream
   // is matched to its own handler call instead of counting fetches.
-  const expected: Record<string, CloseReason> = {
-    "/close": "closed",
-    "/using": "closed",
-    "/slow": "slow",
-    "/abort": "client",
-  };
   const streams: [string, SSEStream][] = [];
-  const server = Bun.serve({
-    port: 0,
-    fetch(req, srv) {
-      const path = new URL(req.url).pathname;
-      const stream = createStream(req, srv, path === "/slow" ? { maxBuffered: 64 } : {});
-      streams.push([path, stream]);
-      const response = stream.response;
-      if (path === "/close") stream.close();
-      if (path === "/using") {
-        using _ = stream;
-      }
-      // Nothing drains within one tick (F8), so the burst outruns the reader.
-      if (path === "/slow") while (stream.send("m", "x".repeat(40)));
-      return response;
-    },
+  const { server, get } = serve("tcp", (req, srv) => {
+    const path = new URL(req.url).pathname;
+    const stream = createStream(req, srv, path === "/slow" ? { maxBuffered: 64 } : {});
+    streams.push([path, stream]);
+    const response = stream.response;
+    if (path === "/close") stream.close();
+    if (path === "/using") {
+      using _ = stream;
+    }
+    // Nothing drains within one tick (F8), so the burst outruns the reader.
+    if (path === "/slow") while (stream.send("m", "x".repeat(40)));
+    return response;
   });
   servers.push(server);
 
-  const fetchAll = (path: string) => fetch(new URL(path, server.url)).then((r) => r.text());
-  const abortAfterOpener = async () => {
-    const client = new AbortController();
-    const res = await fetch(new URL("/abort", server.url), { signal: client.signal });
-    await res.body!.getReader().read();
-    client.abort();
-  };
-  const runs: Record<string, () => Promise<unknown>> = {
-    "/close": () => fetchAll("/close"),
-    "/using": () => fetchAll("/using"),
-    "/slow": () => fetchAll("/slow").catch(() => "errored"),
-    "/abort": abortAfterOpener,
-  };
-  for (const run of Object.values(runs)) {
-    for (let batch = 0; batch < 4; batch++) {
-      await Promise.all(Array.from({ length: 50 }, run));
-    }
+  const read = (path: string) => () => get(path).then((r) => r.text());
+  const cases: [path: string, reason: CloseReason, run: () => Promise<unknown>][] = [
+    ["/close", "closed", read("/close")],
+    ["/using", "closed", read("/using")],
+    ["/slow", "slow", () => read("/slow")().catch(() => "errored")],
+    [
+      "/abort",
+      "client",
+      async () => {
+        const client = new AbortController();
+        const res = await get("/abort", { signal: client.signal });
+        await res.body!.getReader().read();
+        client.abort();
+      },
+    ],
+  ];
+  for (const [, , run] of cases) {
+    for (let batch = 0; batch < 4; batch++) await Promise.all(Array.from({ length: 50 }, run));
   }
 
-  const deadline = Date.now() + 7_000;
-  while (server.pendingRequests > 0 && Date.now() < deadline) await Bun.sleep(50);
+  await within(7_000, () => server.pendingRequests === 0);
   expect(server.pendingRequests).toBe(0);
   expect(streams.length).toBeGreaterThanOrEqual(800);
-  for (const [path, stream] of streams)
-    expect([path, stream.signal.reason]).toEqual([path, expected[path]]);
+  const expected = new Map(cases.map(([path, reason]) => [path, reason]));
+  for (const [path, stream] of streams) {
+    expect([path, stream.signal.reason]).toEqual([path, expected.get(path)]);
+  }
 }, 15_000);
 
 // Bun prints the reason of a body that fails before its first read, once per
