@@ -56,8 +56,15 @@ test("scenario 2: every dashboard tab receives every update", async () => {
 });
 
 test("scenario 4: a client that reconnects gets exactly the events it missed, once, in order", async () => {
-  const channel = createChannel({ heartbeat: 0, replay: 20, retry: 100 });
-  const { server } = serve("tcp", (req, srv) => channel.connect(req, srv));
+  const channel = createChannel({ heartbeat: 0, replay: 20, retry: 500 });
+  // Each connect's Last-Event-ID and how many events had been sent by then, so
+  // the test can tell a replay from events that simply arrived live.
+  const connects: [string | null, number][] = [];
+  let sent = 0;
+  const { server } = serve("tcp", (req, srv) => {
+    connects.push([req.headers.get("Last-Event-ID"), sent]);
+    return channel.connect(req, srv);
+  });
   const network = await relay(server.url);
   cleanup.push(
     () => channel.close(),
@@ -68,15 +75,20 @@ test("scenario 4: a client that reconnects gets exactly the events it missed, on
   const client = listen(network.url, ["n"]);
   cleanup.push(() => client.source.close());
   expect(await within(2_000, () => channel.clients === 1)).toBe(true);
-  for (let n = 0; n < 3; n++) channel.send("n", n);
+  for (; sent < 3; sent++) channel.send("n", sent);
   // Cut only once the last event before the cut has arrived, or replay would
   // rightly send it again and the count below would be off.
   expect(await within(2_000, () => client.seen.length === 3)).toBe(true);
 
   network.cut();
   expect(await within(2_000, () => channel.clients === 0)).toBe(true);
-  for (let n = 3; n < 8; n++) channel.send("n", n);
+  for (; sent < 8; sent++) channel.send("n", sent);
   expect(await within(5_000, () => client.seen.length >= 8)).toBe(true);
+  const epoch = client.seen[0]!.id.slice(0, 8);
+  expect(connects).toEqual([
+    [null, 0],
+    [`${epoch}-2`, 8],
+  ]);
   await Bun.sleep(100); // anything sent twice would show up here
   expect(client.seen.map((e) => Number(e.data))).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
   expect(client.errors()).toBe(1); // the one reconnect
@@ -92,7 +104,7 @@ test("scenario 4: an id from a channel that no longer exists gets the new channe
   );
 
   const first = get("/");
-  await within(2_000, () => before.clients === 1);
+  expect(await within(2_000, () => before.clients === 1)).toBe(true);
   before.send("old", 1);
   before.close();
   const staleId = parse(new Uint8Array(await (await first).arrayBuffer())).events[0]!.lastEventId;
@@ -100,7 +112,7 @@ test("scenario 4: an id from a channel that no longer exists gets the new channe
   channel = createChannel({ heartbeat: 0, replay: 5 });
   for (let n = 0; n < 3; n++) channel.send("new", n);
   const response = get("/", { headers: { "Last-Event-ID": staleId } });
-  await within(2_000, () => channel.clients === 1);
+  expect(await within(2_000, () => channel.clients === 1)).toBe(true);
   channel.close();
   const replayed = parse(new Uint8Array(await (await response).arrayBuffer())).events;
   expect(replayed.map((e) => e.data)).toEqual(["0", "1", "2"]);
@@ -176,18 +188,21 @@ test("scenario 3: per-user channels reach only their user and are dropped after 
   // Leave, come back within the grace, leave again: the grace restarts.
   const annChannel = channels.get("ann");
   ann.source.close();
-  await within(2_000, () => annChannel!.clients === 0);
+  expect(await within(2_000, () => annChannel!.clients === 0)).toBe(true);
   await Bun.sleep(300);
   const again = tab("ann");
-  await within(2_000, () => annChannel!.clients === 1);
+  expect(await within(2_000, () => annChannel!.clients === 1)).toBe(true);
   expect(channels.get("ann")).toBe(annChannel);
   again.source.close();
-  await within(2_000, () => annChannel!.clients === 0);
+  expect(await within(2_000, () => annChannel!.clients === 0)).toBe(true);
   await Bun.sleep(300); // past the first grace, inside the second
   expect(channels.get("ann")).toBe(annChannel);
   expect(await within(1_000, () => !channels.has("ann"))).toBe(true);
   expect(annChannel!.closed).toBe(true);
   expect(channels.has("bob")).toBe(true);
+
+  bob.source.close();
+  expect(await within(2_000, () => channels.size === 0)).toBe(true);
 });
 
 // Scenario 2, idle: EventSource reconnects on its own, so "still connected"
