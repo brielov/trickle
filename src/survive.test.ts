@@ -5,6 +5,7 @@
 import { heapStats } from "bun:jsc";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { type CloseReason, createStream, type ServerLike, type SSEStream } from "./stream.ts";
+import type { Socket } from "node:net";
 import { listeners, serve, within } from "./support.ts";
 
 const inert: ServerLike = { timeout() {} };
@@ -280,6 +281,7 @@ for (const listener of listeners) {
       const bound = listener === "tcp" ? 10_000 : 16_000;
       const streams: Record<string, SSEStream> = {};
       let read = () => 0;
+      let socket: Socket | undefined;
       const { server, get, stall } = serve(listener, (req, srv) => {
         const path = new URL(req.url).pathname;
         const stream = createStream(req, srv, path === "/stalled" ? { maxBuffered: 65_536 } : {});
@@ -290,7 +292,8 @@ for (const listener of listeners) {
       });
       try {
         const reader = get("/reader").then((r) => r.text());
-        const socket = stall("/stalled");
+        socket = stall("/stalled");
+        expect(await within(2_000, () => server.pendingRequests === 2)).toBe(true);
         // Released: the stalled stream closed and only the reader's request remains.
         const released = () => streams["/stalled"]?.closed === true && server.pendingRequests === 1;
         expect(await within(bound, released)).toBe(true);
@@ -298,8 +301,8 @@ for (const listener of listeners) {
         expect(streams["/reader"]!.closed).toBe(false);
         streams["/reader"]!.close();
         expect(count(await reader, "n")).toBe(read());
-        socket.destroy();
       } finally {
+        socket?.destroy();
         await server.stop(true);
       }
     },

@@ -309,7 +309,8 @@ Status: done (milestone-1)
 Goal: heartbeat (D4), slow-client cut-off (D11) and leak-free close paths.
 Acceptance:
 - Default options keep a stream open for 30 s on TCP, on a unix listener and behind `new Request(req)`. On the
-  unix listener, one event is sent 100 ms after each heartbeat tick.
+  unix listener, one event is sent 100 ms after every third heartbeat tick (M2 A3: events every 5 s would keep
+  it open on their own).
 - A stalled raw-socket client is released (`server.pendingRequests` back to 0) within 10 s on TCP, and within
   16 s on a unix listener and behind `new Request(req)`, while a reading client keeps receiving (G6, I5).
 - `close()` on a stalled client below its limit releases it within 10 s on TCP. `close()` on a reading client
@@ -365,4 +366,5 @@ Status: planned
   because the tsconfig has no DOM lib.
 - M2 amendment: the churn target is JS heap growth ≤ 1 MB, not RSS ≤ 2 MB; measured RSS swings ±4 MB with no
   trickle code involved (perf-log, M2 churn).
+- M2 amendment A3: the unix G2 event comes after every third heartbeat, so the test fails without the heartbeat.
 - blueprint final

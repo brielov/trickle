@@ -36,6 +36,7 @@ export function serve(listener: Listener, handler: Handler): Served {
     stall: (path) => {
       const socket = unix ? connect(unix) : connect(Number(server.port), "127.0.0.1");
       socket.pause();
+      // The server resets a stalled socket by design; that is the outcome, not a failure.
       socket.on("error", () => {});
       socket.write(`GET ${path} HTTP/1.1\r\nHost: x\r\n\r\n`);
       return socket;
