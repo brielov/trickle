@@ -1,7 +1,7 @@
 # Status — 2026-12-02
-Milestone: 2 streams that survive the real world      Phase: done (tag milestone-2)
-Done: plan, checkpoints 1–4, cleanup (CLEAN), guard (idle 12.7 / 6.3 KB), full gate, acceptance (ACCEPT)
-Now: nothing
+Milestone: 3 channels, replay, and scale      Phase: implement (checkpoint 1)
+Done: milestone-1, milestone-2; M3 plan (2 rounds + closing check, blueprint final)
+Now: checkpoint 1, the hook and the replay credit
 Waiting on user: nothing
 Open items: none
-Next: /build-milestone 3 (channels, replay, 10k fan-out benchmark, tag v0.1.0)
+Next: checkpoints 2–4, close, tag milestone-3 and v0.1.0 (local)
