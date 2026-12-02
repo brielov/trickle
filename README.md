@@ -171,6 +171,36 @@ A client away longer than `replay` events covers misses the ones in between,
 without a signal. Size `replay` to the longest outage you expect, or refetch
 state when the client's `EventSource` fires `open`.
 
+### Sizing `maxBuffered`
+
+Everything sent in one synchronous run of your code is queued before any of it
+is written, so a burst must fit under `maxBuffered` or healthy clients are cut
+off with it. The default 1 MiB holds about 7,000 events of 150 bytes.
+
+The worst case for memory is every client full at once:
+
+- `createStream`: each stream encodes its own events, so N slow clients can hold
+  N × `maxBuffered` (10,000 × 1 MiB is 10 GB). Lower `maxBuffered` when you
+  expect many streams and no bursts.
+- `createChannel`: every client queues the same encoded bytes, so the payload is
+  held once, plus about 40 bytes per queued event per client.
+- A mass reconnect to a replay channel: C clients each replaying R events queue
+  R × C of those 40-byte records (10,000 × 1,000 is about 400 MB). Replay is
+  exempt from `maxBuffered`, so size `replay` with this in mind.
+
+### Behind a proxy
+
+trickle sends `X-Accel-Buffering: no` and a heartbeat every 5 seconds, which
+covers the usual proxies:
+
+- **nginx** stops buffering on that header. Set `proxy_http_version 1.1;`, and
+  keep `proxy_read_timeout` (60 s by default) above the heartbeat.
+- **Caddy** flushes `text/event-stream` responses as they are written.
+- **Cloudflare** closes a connection idle for 100 seconds; the heartbeat keeps
+  it busy.
+
+With `heartbeat: 0`, keep every timeout on the way above your quietest gap.
+
 ### One channel per user
 
 Create a channel when a user first connects and drop it some time after their
@@ -234,8 +264,10 @@ async function shutdown() {
 }
 ```
 
-Each closed stream lets its client read what is queued, and a client that has
-stopped reading is dropped within about 10 seconds. Streams from
+Each closed stream lets its client read what is queued. A client that has
+stopped reading is dropped within about 10 seconds on TCP; on `unix:` or behind
+`new Request(req)`, Bun's `idleTimeout` drops it (see Slow clients), and with
+`idleTimeout: 0` there, `await stopped` never resolves. Streams from
 `createStream` are yours to close the same way, or use `server.stop(true)`.
 
 ## Wire format
