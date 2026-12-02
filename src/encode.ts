@@ -38,7 +38,7 @@ export function encodeEvent(event: string, data: unknown, options: SendOptions =
   if (id !== undefined && (typeof id !== "string" || unsafe.test(id))) {
     throw new TypeError("id must be a string without CR, LF or NUL");
   }
-  if (retry !== undefined) checkRetry(retry);
+  if (retry !== undefined) checkCount("retry", retry);
   const payload = typeof data === "string" ? data : JSON.stringify(data);
   if (payload === undefined) throw new TypeError("data must be a string or JSON-serializable");
 
@@ -54,16 +54,19 @@ export function encodeComment(text = ""): Uint8Array {
 }
 
 export function encodeRetry(ms: number): Uint8Array {
-  checkRetry(ms);
+  checkCount("retry", ms);
   return encoder.encode(`retry: ${ms}\n\n`);
 }
 
-// Clients ignore a retry that is not all ASCII digits, so anything String()
-// would print otherwise (fractions, exponents, signs) is refused.
-function checkRetry(ms: number): void {
-  if (typeof ms !== "number") throw new TypeError("retry must be a number");
-  if (!Number.isSafeInteger(ms) || ms < 0) {
-    throw new RangeError("retry must be a non-negative safe integer");
+/**
+ * Checks a count of milliseconds or bytes. Clients ignore a retry that is not
+ * all ASCII digits, so anything String() would print otherwise (fractions,
+ * exponents, signs) is refused; the stream's options follow the same rule.
+ */
+export function checkCount(name: string, n: number): void {
+  if (typeof n !== "number") throw new TypeError(`${name} must be a number`);
+  if (!Number.isSafeInteger(n) || n < 0) {
+    throw new RangeError(`${name} must be a non-negative safe integer`);
   }
 }
 

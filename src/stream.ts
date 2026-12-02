@@ -1,9 +1,17 @@
 // One SSE response to one client. The stream owns the ReadableStream that Bun
-// pulls from, keeps the request alive past Bun's idle timeout, and funnels every
-// way a stream can end (the client leaves, the app closes it) through a single
+// pulls from, keeps the request alive past Bun's idle timeout (and with a
+// heartbeat where that cannot be turned off), and funnels every way a stream can
+// end (the client leaves, stops reading, or the app closes it) through a single
 // close, so cleanup happens exactly once.
 
-import { encodeComment, encodeEvent, encodeRetry, opener, type SendOptions } from "./encode.ts";
+import {
+  checkCount,
+  encodeComment,
+  encodeEvent,
+  encodeRetry,
+  opener,
+  type SendOptions,
+} from "./encode.ts";
 
 /** The parts of a Bun server trickle uses. A real `Bun.Server` satisfies it. */
 export interface ServerLike {
@@ -13,12 +21,16 @@ export interface ServerLike {
 /** Event name → payload type. Payloads are checked by JSON.stringify when sent. */
 export type EventMap<E> = { [K in keyof E]: unknown };
 
-/** Why a stream closed: the client went away, or the app closed it. */
-export type CloseReason = "client" | "closed";
+/** Why a stream closed: the client went away, stopped reading, or the app closed it. */
+export type CloseReason = "client" | "slow" | "closed";
 
 export interface StreamOptions {
   /** Reconnection delay in ms, sent once as the opening frame. */
   retry?: number;
+  /** Milliseconds between keep-alive comments; 0 disables them. Default 5000. */
+  heartbeat?: number;
+  /** Bytes queued for this client before it is cut off as "slow". Default 1 MiB. */
+  maxBuffered?: number;
   /** Extra response headers. The four SSE headers trickle sets always win. */
   headers?: Bun.HeadersInit;
 }
@@ -28,9 +40,9 @@ export interface SSEStream<E extends EventMap<E> = Record<string, unknown>> exte
   readonly closed: boolean;
   /** Aborts once, when the stream closes; `signal.reason` is a CloseReason. */
   readonly signal: AbortSignal;
-  /** Sends an event. Returns false, writing nothing, once the stream is closed. */
+  /** Sends an event. Returns false, writing nothing, once closed or if this write cut it off. */
   send<K extends keyof E & string>(event: K, data: E[K], options?: SendOptions): boolean;
-  /** Sends a comment line, which clients ignore. Returns false once closed. */
+  /** Sends a comment line, which clients ignore. Returns false like send. */
   comment(text?: string): boolean;
   /** Ends the response gracefully. Idempotent. */
   close(): void;
@@ -41,9 +53,8 @@ export interface SSEStream<E extends EventMap<E> = Record<string, unknown>> exte
 // its connection forever, because createStream turned the idle timeout off.
 const drainSeconds = 5;
 
-// Bytes the stream's queue holds before it reports back pressure. M2 makes
-// this the maxBuffered option.
-const queueBytes = 1 << 20;
+// setInterval runs a longer delay after 1 ms instead.
+const maxDelay = 2 ** 31 - 1;
 
 export function createStream<E extends EventMap<E> = Record<string, unknown>>(
   request: Request,
@@ -55,9 +66,13 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
   if (typeof options !== "object" || options === null) {
     throw new TypeError("options must be an object");
   }
+  const { retry, heartbeat = 5000, maxBuffered = 1 << 20 } = options;
   // Bun sends the headers with the first body write, so the stream opens with a
   // frame; building it here also validates retry before anything is set up.
-  const first = options.retry === undefined ? opener : encodeRetry(options.retry);
+  const first = retry === undefined ? opener : encodeRetry(retry);
+  checkCount("heartbeat", heartbeat);
+  if (heartbeat > maxDelay) throw new RangeError(`heartbeat must be at most ${maxDelay} ms`);
+  checkCount("maxBuffered", maxBuffered);
   const headers = new Headers(options.headers);
   headers.set("Content-Type", "text/event-stream; charset=utf-8");
   headers.set("Cache-Control", "no-cache, no-transform");
@@ -76,28 +91,43 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
       },
       cancel: () => close("client"),
     },
-    new ByteLengthQueuingStrategy({ highWaterMark: queueBytes }),
+    new ByteLengthQueuingStrategy({ highWaterMark: maxBuffered }),
   );
 
   const onAbort = () => close("client");
+  let ticker: Timer | undefined;
 
+  // A slow client gets its queue discarded and its socket dropped within about
+  // a second; a graceful close leaves the queue to drain for drainSeconds.
+  // Neither close() nor error() alone frees a socket that stopped reading:
+  // only the idle timeout, re-armed here, does.
   function close(reason: CloseReason): void {
     if (aborter.signal.aborted) return;
+    clearInterval(ticker);
     request.signal.removeEventListener("abort", onAbort);
     aborter.abort(reason);
     try {
-      if (reason === "closed") server.timeout(request, drainSeconds);
+      if (reason === "slow") server.timeout(request, 1);
+      else if (reason === "closed") server.timeout(request, drainSeconds);
     } finally {
       try {
-        controller.close();
+        if (reason === "slow") controller.error(new Error("client too slow"));
+        else controller.close();
       } catch {
         // Already cancelled by the client: the end close wants.
       }
     }
   }
 
+  // The check comes before the enqueue, so one chunk of any size is accepted
+  // while the queue is within maxBuffered. desiredSize is null only after the
+  // stream ends, and by then the early return has been taken.
   function write(chunk: Uint8Array): boolean {
     if (aborter.signal.aborted) return false;
+    if (controller.desiredSize! < 0) {
+      close("slow");
+      return false;
+    }
     try {
       controller.enqueue(chunk);
       return true;
@@ -109,7 +139,10 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
   }
 
   if (request.signal.aborted) close("client");
-  else request.signal.addEventListener("abort", onAbort, { once: true });
+  else {
+    request.signal.addEventListener("abort", onAbort, { once: true });
+    if (heartbeat > 0) ticker = setInterval(() => write(opener), heartbeat).unref();
+  }
 
   return {
     response: new Response(body, { headers }),

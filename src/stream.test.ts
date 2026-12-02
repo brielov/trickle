@@ -135,6 +135,15 @@ test("invalid options throw before anything is set up", () => {
   expect(() => createStream(request, counting, { retry: "1" as unknown as number })).toThrow(
     TypeError,
   );
+  for (const name of ["heartbeat", "maxBuffered"]) {
+    for (const bad of [-1, 1.5, Number.NaN, 2 ** 53]) {
+      expect(() => createStream(request, counting, { [name]: bad })).toThrow(RangeError);
+    }
+    expect(() => createStream(request, counting, { [name]: "1" })).toThrow(
+      `${name} must be a number`,
+    );
+  }
+  expect(() => createStream(request, counting, { heartbeat: 2 ** 31 })).toThrow(RangeError);
   expect(calls).toBe(0);
 });
 
@@ -178,6 +187,63 @@ test("close is idempotent and a later client abort changes nothing", async () =>
   expect(await stream.response.text()).toBe(":\n\n");
 });
 
+test("a client that stops reading is cut off as slow and its socket released", async () => {
+  const timeouts: number[] = [];
+  const recording: ServerLike = {
+    timeout(_, seconds) {
+      timeouts.push(seconds);
+    },
+  };
+  const stream = createStream(new Request("http://x/"), recording, {
+    maxBuffered: 64,
+    heartbeat: 0,
+  });
+  const reason = aborted(stream);
+  // Nothing reads, so nothing drains (F8): the third write finds the queue over the limit.
+  expect(stream.send("m", "x".repeat(40))).toBe(true);
+  expect(stream.send("m", "x".repeat(40))).toBe(true);
+  expect(stream.send("m", "x")).toBe(false);
+  expect(await reason).toBe("slow");
+  expect(stream.send("m", "x")).toBe(false);
+  expect(timeouts).toEqual([0, 1]);
+  await expect(stream.response.text()).rejects.toThrow("client too slow");
+});
+
+test("an event larger than maxBuffered still reaches a reading client", async () => {
+  const big = "x".repeat(65);
+  const server = serve((req, srv) => {
+    const stream = createStream(req, srv, { maxBuffered: 64 });
+    expect(stream.send("big", big)).toBe(true);
+    stream.close();
+    return stream.response;
+  });
+  expect(await (await fetch(server.url)).text()).toBe(text(opener, encodeEvent("big", big)));
+});
+
+test("the heartbeat writes a comment on every tick", async () => {
+  let stream!: SSEStream;
+  const server = serve((req, srv) => {
+    stream = createStream(req, srv, { heartbeat: 50 });
+    return stream.response;
+  });
+  const reader = (await fetch(server.url)).body!.getReader();
+  const decoder = new TextDecoder();
+  let seen = "";
+  const deadline = Date.now() + 500;
+  while (!seen.startsWith(":\n\n:\n\n") && Date.now() < deadline) {
+    seen += decoder.decode((await reader.read()).value);
+  }
+  stream.close();
+  expect(seen.startsWith(":\n\n:\n\n")).toBe(true);
+});
+
+test("heartbeat 0 writes no comments", async () => {
+  const stream = createStream(new Request("http://x/"), inert, { heartbeat: 0 });
+  await Bun.sleep(30);
+  stream.close();
+  expect(await stream.response.text()).toBe(":\n\n");
+});
+
 // F1: Bun resets a stream that is silent for 10 s. The control proves the
 // oracle can fail: the same stream without server.timeout must be reset.
 test(
@@ -185,7 +251,9 @@ test(
   async () => {
     const live: SSEStream[] = [];
     const server = serve((req, srv) => {
-      const stream = createStream(req, new URL(req.url).pathname === "/control" ? inert : srv);
+      // No heartbeat: this test isolates server.timeout.
+      const target = new URL(req.url).pathname === "/control" ? inert : srv;
+      const stream = createStream(req, target, { heartbeat: 0 });
       live.push(stream);
       return stream.response;
     });
