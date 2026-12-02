@@ -1,7 +1,7 @@
 # Status — 2026-12-02
-Milestone: 1 one stream, end to end      Phase: done (tag milestone-1)
-Done: plan, checkpoints 1–5, review fixes, cleanup, guard, acceptance (ACCEPT)
-Now: nothing
+Milestone: 2 streams that survive the real world      Phase: implement (checkpoint 1)
+Done: milestone-1; M2 plan (2 rounds + closing check, blueprint final)
+Now: checkpoint 1, options and close reasons
 Waiting on user: nothing
 Open items: none
-Next: /build-milestone 2 (heartbeat, slow-client cut-off, leak checks)
+Next: checkpoints 2–4
