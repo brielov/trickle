@@ -61,8 +61,49 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
   server: ServerLike,
   options: StreamOptions = {},
 ): SSEStream<E> {
+  checkTarget(request, server);
+  const settings = streamSettings(options);
+  const pipe = openPipe(request, server, settings, new Headers(options.headers));
+  return {
+    response: pipe.response,
+    get closed() {
+      return pipe.closed;
+    },
+    signal: pipe.signal,
+    send: (event, data, sendOptions) => pipe.write(encodeEvent(event, data, sendOptions)),
+    comment: (text) => pipe.write(encodeComment(text)),
+    close: () => pipe.close("closed"),
+    [Symbol.dispose]: () => pipe.close("closed"),
+  };
+}
+
+// What follows is internal: channel.ts opens its streams through it, and
+// index.ts does not export it.
+
+/** Stream options, validated once. A channel shares one for all its streams. */
+export interface Settings {
+  /** The frame every stream opens with: the retry frame, or an empty comment. */
+  first: Uint8Array;
+  heartbeat: number;
+  maxBuffered: number;
+}
+
+/** One stream's byte pipe. `write` enforces maxBuffered; `replay` is exempt. */
+export interface Pipe {
+  readonly response: Response;
+  readonly signal: AbortSignal;
+  readonly closed: boolean;
+  write(chunk: Uint8Array): boolean;
+  replay(chunk: Uint8Array): void;
+  close(reason: CloseReason): void;
+}
+
+export function checkTarget(request: Request, server: ServerLike): void {
   if (!(request instanceof Request)) throw new TypeError("request must be a Request");
   if (typeof server?.timeout !== "function") throw new TypeError("server must be a Bun server");
+}
+
+export function streamSettings(options: Omit<StreamOptions, "headers">): Settings {
   if (typeof options !== "object" || options === null) {
     throw new TypeError("options must be an object");
   }
@@ -70,10 +111,23 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
   checkCount("heartbeat", heartbeat);
   if (heartbeat > maxDelay) throw new RangeError(`heartbeat must be at most ${maxDelay} ms`);
   checkCount("maxBuffered", maxBuffered);
-  // Bun sends the headers with the first body write, so the stream opens with a
-  // frame. Building it validates retry, the last option checked before setup.
+  // Bun sends the headers with the first body write, so the stream opens with a frame.
   const first = retry === undefined ? opener : encodeRetry(retry);
-  const headers = new Headers(options.headers);
+  return { first, heartbeat, maxBuffered };
+}
+
+/**
+ * Opens the stream for one request. Arguments are already validated. onClose
+ * runs once, when the stream closes for any reason, even during this call for
+ * a request that is already aborted.
+ */
+export function openPipe(
+  request: Request,
+  server: ServerLike,
+  { first, heartbeat, maxBuffered }: Settings,
+  headers: Headers,
+  onClose?: (pipe: Pipe) => void,
+): Pipe {
   headers.set("Content-Type", "text/event-stream; charset=utf-8");
   headers.set("Cache-Control", "no-cache, no-transform");
   headers.set("X-Accel-Buffering", "no");
@@ -99,6 +153,8 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
 
   const onAbort = () => close("client");
   let ticker: Timer | undefined;
+  // Replayed bytes still queued, which the slow check forgives.
+  let credit = 0;
 
   // A slow client gets its queue discarded and its socket dropped within about
   // a second; a graceful close leaves the queue to drain for drainSeconds.
@@ -120,19 +176,27 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
       } catch {
         // Already cancelled by the client: the end close wants.
       }
+      onClose?.(pipe);
     }
   }
 
-  // With a highWaterMark of 0, -desiredSize is the bytes queued. The check comes
-  // before the enqueue, so one chunk of any size is accepted while the queue is
-  // within maxBuffered. desiredSize is null only after the stream ends, and by
-  // then the early return has been taken.
+  // With a highWaterMark of 0, -desiredSize is the bytes queued. Replayed bytes
+  // leave the queue first, so once fewer bytes than the credit are queued, the
+  // credit shrinks to match. The check comes before the enqueue, so one chunk of
+  // any size is accepted while the queue is within maxBuffered. desiredSize is
+  // null only after the stream ends, and by then the early return was taken.
   function write(chunk: Uint8Array): boolean {
     if (aborter.signal.aborted) return false;
-    if (-controller.desiredSize! > maxBuffered) {
+    const queued = -controller.desiredSize!;
+    credit = Math.min(credit, queued);
+    if (queued - credit > maxBuffered) {
       close("slow");
       return false;
     }
+    return enqueue(chunk);
+  }
+
+  function enqueue(chunk: Uint8Array): boolean {
     try {
       controller.enqueue(chunk);
       return true;
@@ -143,21 +207,24 @@ export function createStream<E extends EventMap<E> = Record<string, unknown>>(
     }
   }
 
+  const pipe: Pipe = {
+    response: new Response(body, { headers }),
+    signal: aborter.signal,
+    get closed() {
+      return aborter.signal.aborted;
+    },
+    write,
+    // On a closed stream enqueue fails and nothing is written, as with write.
+    replay(chunk) {
+      if (enqueue(chunk)) credit += chunk.byteLength;
+    },
+    close,
+  };
+
   if (request.signal.aborted) close("client");
   else {
     request.signal.addEventListener("abort", onAbort, { once: true });
     if (heartbeat > 0) ticker = setInterval(() => write(opener), heartbeat).unref();
   }
-
-  return {
-    response: new Response(body, { headers }),
-    get closed() {
-      return aborter.signal.aborted;
-    },
-    signal: aborter.signal,
-    send: (event, data, sendOptions) => write(encodeEvent(event, data, sendOptions)),
-    comment: (text) => write(encodeComment(text)),
-    close: () => close("closed"),
-    [Symbol.dispose]: () => close("closed"),
-  };
+  return pipe;
 }

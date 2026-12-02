@@ -1,8 +1,15 @@
 // End-to-end: real Bun.serve, real fetch, bytes compared exactly.
 
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { encodeEvent, opener } from "./encode.ts";
-import { createStream, type ServerLike, type SSEStream } from "./stream.ts";
+import {
+  createStream,
+  openPipe,
+  type Pipe,
+  type ServerLike,
+  type SSEStream,
+  streamSettings,
+} from "./stream.ts";
 
 const text = (...frames: Uint8Array[]) => frames.map((f) => new TextDecoder().decode(f)).join("");
 const inert: ServerLike = { timeout() {} };
@@ -308,4 +315,71 @@ test("the README usage example runs", async () => {
   const body = await (await fetch(new URL("/progress", server.url))).text();
   expect(body.match(/event: progress/g)).toHaveLength(10);
   expect(body.endsWith('data: {"pct":100}\n\n')).toBe(true);
+});
+
+// The internal pipe a channel opens its streams with.
+describe("openPipe", () => {
+  /** Opens a pipe and records every onClose call with the reason at that moment. */
+  function open(request = new Request("http://x/"), options = {}, server: ServerLike = inert) {
+    const calls: [Pipe, unknown][] = [];
+    const settings = streamSettings({ heartbeat: 0, ...options });
+    const pipe = openPipe(request, server, settings, new Headers(), (p) =>
+      calls.push([p, p.signal.reason]),
+    );
+    return { pipe, calls };
+  }
+
+  test("onClose runs once, with its pipe, on every close path", async () => {
+    const closed = open();
+    closed.pipe.close("closed");
+    closed.pipe.close("closed");
+    expect(closed.calls).toEqual([[closed.pipe, "closed"]]);
+
+    const client = new AbortController();
+    const left = open(new Request("http://x/", { signal: client.signal }));
+    client.abort();
+    expect(left.calls).toEqual([[left.pipe, "client"]]);
+
+    const cancelled = open();
+    await cancelled.pipe.response.body!.cancel();
+    expect(cancelled.calls).toEqual([[cancelled.pipe, "client"]]);
+
+    // The opener alone is over a limit of 0, so the first checked write cuts it off.
+    const slow = open(undefined, { maxBuffered: 0 });
+    expect(slow.pipe.write(new Uint8Array(8))).toBe(false);
+    expect(slow.calls).toEqual([[slow.pipe, "slow"]]);
+  });
+
+  test("a pre-aborted request closes during open, and replay on it does nothing", async () => {
+    const { pipe, calls } = open(new Request("http://x/", { signal: AbortSignal.abort() }));
+    expect(calls).toEqual([[pipe, "client"]]);
+    pipe.replay(new Uint8Array(8));
+    expect(await pipe.response.text()).toBe(":\n\n");
+  });
+
+  test("onClose runs even when the server's timeout throws", () => {
+    const throwing: ServerLike = {
+      timeout(_, seconds) {
+        if (seconds > 0) throw new Error("boom");
+      },
+    };
+    const { pipe, calls } = open(undefined, {}, throwing);
+    expect(() => pipe.close("closed")).toThrow("boom");
+    expect(calls).toEqual([[pipe, "closed"]]);
+  });
+
+  test("replayed bytes are forgiven by the slow check until they drain", async () => {
+    const { pipe } = open(undefined, { maxBuffered: 16 });
+    for (let i = 0; i < 10; i++) pipe.replay(new Uint8Array(16));
+    expect(pipe.write(new Uint8Array(16))).toBe(true);
+    expect(pipe.closed).toBe(false);
+
+    // Draining everything shrinks the credit to 0; the limit then applies to new bytes alone.
+    const reader = pipe.response.body!.getReader();
+    for (let i = 0; i < 12; i++) await reader.read();
+    expect(pipe.write(new Uint8Array(16))).toBe(true);
+    expect(pipe.write(new Uint8Array(16))).toBe(true);
+    expect(pipe.write(new Uint8Array(16))).toBe(false);
+    expect(pipe.signal.reason).toBe("slow");
+  });
 });
