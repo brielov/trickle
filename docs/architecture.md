@@ -89,7 +89,7 @@ export interface StreamOptions {
   heartbeat?: number        // ms between keep-alive comments; 0 disables. Default 5000 (D4)
   retry?: number            // ms; if set, sent once as the opening frame
   maxBuffered?: number      // bytes queued for this client before it is cut off. Default 1 MiB (D10)
-  headers?: HeadersInit     // added to the response; trickle's four headers are set after them and win
+  headers?: Bun.HeadersInit     // added to the response; trickle's four headers are set after them and win
 }
 export interface SendOptions { id?: string; retry?: number }
 
@@ -113,7 +113,7 @@ export interface ChannelOptions extends Omit<StreamOptions, "headers"> {
 export interface Channel<E extends EventMap<E> = Record<string, unknown>> extends Disposable {
   readonly clients: number
   readonly closed: boolean
-  connect(request: Request, server: ServerLike, options?: { headers?: HeadersInit }): Response
+  connect(request: Request, server: ServerLike, options?: { headers?: Bun.HeadersInit }): Response
   send<K extends keyof E & string>(event: K, data: E[K], options?: { retry?: number }): void
   close(): void                       // idempotent; closes every stream, clears replay
 }
@@ -144,7 +144,8 @@ export function createChannel<E extends EventMap<E> = Record<string, unknown>>(
   - `"closed"` (from `close()` or dispose): `server.timeout(request, 5)` then `controller.close()`. A reading
     client gets a graceful end after the queue drains, and a stalled one is dropped (F10).
   - `"slow"`: `server.timeout(request, 1)` then `controller.error()`, so Bun drops the socket (F9).
-  - `"client"` (from `cancel()` or `request.signal` aborting): nothing more to do.
+  - `"client"` (from `cancel()` or `request.signal` aborting): `controller.close()`, so a stream closed before
+    any client read it (a pre-aborted request) still ends.
   - Errors thrown by the controller are ignored.
 - `channel.send`:
   - Validates, encodes once, assigns the next id, stores the bytes in the replay ring if enabled, then writes the
@@ -218,7 +219,7 @@ inside fan-out, `connect` or `close`. Channel streams are not exposed, so no use
 | I6 | Validation errors write nothing | validate first | tests check the stream is unchanged after a throw |
 
 ## Verification strategy
-- **Reference parser** (`tests/support/parse.ts`, M1): the WHATWG event-stream algorithm transcribed directly
+- **Reference parser** (`src/spec.ts`, M1; test helpers live in `src/` beside the tests and stay out of `files`): the WHATWG event-stream algorithm transcribed directly
   (BOM, CR/LF/CRLF, field parsing, the NUL rule for ids, digit-only retry). It is the oracle for I1.
   - Its own tests are known-answer cases quoted from the spec.
   - `eventsource-parser` is a second, independent oracle; the two must agree on every generated stream.
@@ -230,7 +231,7 @@ inside fan-out, `connect` or `close`. Channel streams are not exposed, so no use
   - `fetch` with the raw body, for byte-exact checks;
   - `eventsource@5`, imported explicitly (F6), for reconnect, `Last-Event-ID` and `retry`;
   - a raw `node:net` socket that never reads, for the slow client;
-  - a small TCP relay in `tests/support/` that can cut one client's connection, for forced reconnects.
+  - a small TCP relay in a test helper under `src/` that can cut one client's connection, for forced reconnects.
 
   Listeners: TCP, `unix:`, and a handler that passes `new Request(req)` (F2).
 - **Leak checks** (M2): after 1,000 connect/disconnect cycles over every close path (the `"slow"` path driven by a
@@ -358,4 +359,8 @@ Status: planned
   in D7, `ServerLike.url` cut, the dead re-entrancy text cut, safe-integer options, header precedence, unconstrained
   default payloads, leak-test driving. Spike: graceful close releases stalled clients on unix and cloned requests
   (~11 s) and after `server.stop()` (F10). The user approved the 5 s heartbeat (D4 LOCKED).
+- M1 amendment A2: the `"client"` close also calls `controller.close()`. Without it a pre-aborted stream's body
+  never ended (found by the M1 critics, confirmed on Bun 1.4.5).
+- M1 amendment A1: tests and test helpers live in `src/`, as in ratchet. `HeadersInit` is written `Bun.HeadersInit`,
+  because the tsconfig has no DOM lib.
 - blueprint final
